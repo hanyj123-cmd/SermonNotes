@@ -131,12 +131,15 @@ function loadReadingIndex() {
 async function withIndexVideos(data, passages) {
   if (!passages || !passages.length) return data;
   const idx = await loadReadingIndex();
-  const own = new Map(((data && data.videos) || []).map((v) => [`${v.book}|${v.chapter}`, v]));
+  const other = (t) => /우리말|생명의\s*삶|나눔식/.test(String(t || '')); // 개역개정이 아닌 판은 쓰지 않습니다
+  const own = new Map(((data && data.videos) || []).filter((v) => !other(v.title)).map((v) => [`${v.book}|${v.chapter}`, v]));
   const videos = passages
     .map((p) => {
+      const mine = own.get(`${p.book}|${p.chapter}`); // 동기화가 유튜브 검색 첫 결과로 연결한 영상이 먼저
+      if (mine) return mine;
       const hit = idx && idx.map ? idx.map[`${Number(p.bookId)}:${p.chapter}`] : null;
-      if (hit) return { reference: `${p.book} ${p.chapter}장`, book: p.book, chapter: p.chapter, video_id: hit.video_id, title: hit.title };
-      return own.get(`${p.book}|${p.chapter}`) || null;
+      if (hit && !other(hit.title)) return { reference: `${p.book} ${p.chapter}장`, book: p.book, chapter: p.chapter, video_id: hit.video_id, title: hit.title };
+      return null;
     })
     .filter(Boolean);
   return { ...(data || {}), videos };

@@ -77,6 +77,7 @@ export async function buildReadingIndex(apiKey, { fetchImpl = fetch, log = () =>
   const map = {};
   const better = (a, b) => !b || a.rank < b.rank || (a.rank === b.rank && a.to - a.from < b.to - b.from);
   const put = (vid, title, rankOf) => {
+    if (/우리말|생명의\s*삶|나눔식/.test(title)) return; // 개역개정이 아닌 판은 색인에 넣지 않습니다
     for (const r of parseReadingTitle(title, books)) {
       for (let ch = r.from; ch <= r.to; ch++) {
         const key = `${r.id}:${ch}`;

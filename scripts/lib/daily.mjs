@@ -94,36 +94,43 @@ export const readingQueries = (book, chapter) => [`공동체성경읽기 ${book}
  * 각 장마다 공동체 성경읽기 유튜브 영상 하나를 찾습니다 (못 찾으면 빼고). 화면에서는 이 영상을 떠 있는 창에서 바로 재생합니다.
  * 앞 장을 찾을 때 나온 영상이 이 장도 담고 있으면(예: "마가복음 10-11장") 다시 검색하지 않습니다. YouTube 할당량이 바닥나면 멈춥니다.
  */
+/** 개역개정이 아닌 판(우리말 성경·생명의 삶 나눔식 등)의 영상 제목 */
+export const isOtherVersionTitle = (title) => /우리말|생명의\s*삶|나눔식/.test(String(title || ''));
+
 export async function findReadingVideos(passages, apiKey, { fetchImpl = fetch, log = () => {}, search = searchVideos, index = null } = {}) {
   const out = [];
-  const fromIndex = (p) => (index && index.map ? index.map[`${Number(p.bookId)}:${p.chapter}`] : null);
+  const fromIndex = (p) => {
+    const hit = index && index.map ? index.map[`${Number(p.bookId)}:${p.chapter}`] : null;
+    return hit && !isOtherVersionTitle(hit.title) ? hit : null; // 다른 판 영상은 쓰지 않습니다 (개역개정만)
+  };
   if (!apiKey && !index) return out;
   const pool = new Map(); // 지금까지 검색에서 나온 영상들
-  const bestIn = (list, p) => list.map((v) => ({ v, s: scoreReadingTitle(v.title, p.book, p.chapter) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0] || null;
+  // 검색 결과 순서대로 보면서, 그 책·장이 제목에 있는 첫 영상 (= 유튜브에서 "공동체성경읽기 사도행전 1장" 을 검색했을 때 맨 처음 나오는 영상)
+  const firstIn = (list, p) => list.find((v) => scoreReadingTitle(v.title, p.book, p.chapter) > 0 && !isOtherVersionTitle(v.title)) || null;
   for (const p of passages || []) {
     const reference = `${p.book} ${p.chapter}장`;
-    const hit = fromIndex(p); // 공동체 성경읽기 재생목록 색인에 있으면 검색하지 않습니다
-    if (hit) {
-      out.push({ reference, book: p.book, chapter: p.chapter, video_id: hit.video_id, title: hit.title, channel: 'CGN' });
-      continue;
-    }
-    if (!apiKey) continue;
-    try {
-      let best = bestIn([...pool.values()], p);
-      if (!best || best.s < 4) {
-        for (const q of readingQueries(p.book, p.chapter)) {
-          const found = await search(q, apiKey, { maxResults: 8, fetchImpl });
-          found.forEach((v) => pool.set(v.video_id, v));
-          const top = bestIn(found, p);
-          if (top && (!best || top.s > best.s)) best = top;
-          if (best && best.s >= 4) break; // 공동체성경읽기 영상을 찾았으면 더 찾지 않습니다
+    if (apiKey) {
+      try {
+        let best = firstIn([...pool.values()], p); // 앞 장 검색에서 이 장도 나왔으면 다시 검색하지 않습니다
+        if (!best) {
+          for (const q of readingQueries(p.book, p.chapter)) {
+            const found = await search(q, apiKey, { maxResults: 8, fetchImpl });
+            found.forEach((v) => pool.set(v.video_id, v));
+            best = firstIn(found, p);
+            if (best) break;
+          }
         }
+        if (best) {
+          out.push({ reference, book: p.book, chapter: p.chapter, video_id: best.video_id, title: best.title, channel: best.channel });
+          continue;
+        }
+      } catch (e) {
+        log(`공동체 성경읽기 영상 검색 실패 (${reference}): ${e.message}`);
+        if (e instanceof QuotaError) apiKey = ''; // 할당량이 바닥나면 이후 장은 색인으로
       }
-      if (best) out.push({ reference, book: p.book, chapter: p.chapter, video_id: best.v.video_id, title: best.v.title, channel: best.v.channel });
-    } catch (e) {
-      log(`공동체 성경읽기 영상 검색 실패 (${reference}): ${e.message}`);
-      if (e instanceof QuotaError) break;
     }
+    const hit = fromIndex(p); // 검색으로 못 찾았을 때만 색인
+    if (hit) out.push({ reference, book: p.book, chapter: p.chapter, video_id: hit.video_id, title: hit.title, channel: 'CGN' });
   }
   return out;
 }

@@ -455,8 +455,20 @@ await t('공동체 성경읽기 색인: @PRS 장별 영상 우선 → (개역개
   assert.ok(readingIndexIsStale({ ...idx, count: 1189, version: 1 })); // 옛 색인(CGN만)도 다시 만듦
   let searched = 0;
   const got = await findReadingVideos([{ bookId: '11', book: '열왕기상', chapter: 11 }], 'k', { index: idx, search: async () => (searched++, []) });
-  assert.equal(searched, 0);
+  assert.equal(searched, 3); // 검색 먼저, 못 찾으면 색인
   assert.equal(got[0].video_id, 'UUprs_v1');
+});
+await t('공동체 성경읽기 영상: 검색 첫 결과를 쓰고, 우리말 성경 영상은 건너뜀', async () => {
+  const search = async () => [
+    { video_id: 'WRONGWRONG1', title: '[생명의 삶](우리말 성경) 나눔식 소그룹 공동체성경읽기 6월 4주차 (사도행전 1:1~3:10)', channel: 'CGN' },
+    { video_id: 'RIGHTRIGHT1', title: '사도행전 1장 (개역개정)', channel: '공동체성경읽기' },
+    { video_id: 'LATERLATER1', title: '사도행전 1장 강해', channel: 'x' },
+  ];
+  const idx = { map: { '44:1': { video_id: 'WRONGWRONG1', title: '[생명의 삶](우리말 성경) 사도행전 1:1~3:10' } } };
+  const got = await findReadingVideos([{ bookId: '44', book: '사도행전', chapter: 1 }], 'k', { index: idx, search });
+  assert.equal(got[0].video_id, 'RIGHTRIGHT1');
+  const none = await findReadingVideos([{ bookId: '44', book: '사도행전', chapter: 1 }], 'k', { index: idx, search: async () => [] });
+  assert.equal(none.length, 0); // 다른 판 색인은 쓰지 않음
 });
 await t('공동체 성경읽기 영상: 앞 장 검색에 나온 "10-11장" 영상은 다시 검색하지 않음', async () => {
   const queries = [];
