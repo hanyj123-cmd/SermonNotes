@@ -1,7 +1,26 @@
 {
- "updated": "2026-11-29T18:59:23.532Z",
- "count": 64,
+ "updated": "2026-11-30T04:12:06.327Z",
+ "count": 65,
  "sermons": [
+  {
+   "id": "uRAoWymtYho",
+   "category": "sunday",
+   "title": "주일예배 - 우리 기쁜 되시는 예수 그리스도",
+   "date": "2026-11-29",
+   "url": "https://www.youtube.com/watch?v=uRAoWymtYho",
+   "preacher": "전대혁 목사",
+   "scripture": "요한복음 16:16-24",
+   "book": "요한복음",
+   "bookIdx": 43,
+   "summary_short": "기다림과 근심의 시간을 지나 다시 만나게 될 예수 그리스도, 그분이 누구도 빼앗을 수 없는 우리의 가장 크고 영원한 기쁨이십니다.",
+   "modes": [
+    "review",
+    "qt",
+    "study",
+    "group"
+   ],
+   "complete": true
+  },
   {
    "id": "d3DinvvAmAU",
    "category": "sunday",
