@@ -105,21 +105,39 @@ export async function findReadingVideos(passages, apiKey, { fetchImpl = fetch, l
   };
   if (!apiKey && !index) return out;
   const pool = new Map(); // 지금까지 검색에서 나온 영상들
-  // 검색 결과 순서대로 보면서, 그 책·장이 제목에 있는 첫 영상 (= 유튜브에서 "공동체성경읽기 사도행전 1장" 을 검색했을 때 맨 처음 나오는 영상)
-  const firstIn = (list, p) => list.find((v) => scoreReadingTitle(v.title, p.book, p.chapter) > 0 && !isOtherVersionTitle(v.title)) || null;
+  // 애니메이션 영상(공동체성경읽기 채널의 장별 영상 "역대상 5장")을 1순위로 고릅니다. 같은 순위 안에서는 검색 결과 순서대로.
+  //   1순위: 공동체성경읽기 채널 + 제목이 정확히 "책 장"   2순위: 공동체성경읽기 채널의 그 장 영상(전체 통독 제외)   3순위: 제목에 공동체성경읽기가 있는 그 장 영상
+  const squash = (x) => String(x || '').replace(/\s+/g, '');
+  const tierOf = (v, p) => {
+    if (isOtherVersionTitle(v.title) || scoreReadingTitle(v.title, p.book, p.chapter) <= 0 || /전체|통독하기/.test(v.title)) return 0;
+    const prs = squash(v.channel).includes('공동체성경읽기');
+    if (prs && squash(v.title).replace(/\(개역개정\)|\[개역개정\]/g, '') === `${squash(p.book)}${p.chapter}${/^시편$/.test(p.book) ? '편' : '장'}`) return 1;
+    if (prs) return 2;
+    return squash(v.title).includes('공동체성경') ? 3 : 0;
+  };
+  const bestOf = (list, p) => {
+    let best = null;
+    for (const v of list) {
+      const tier = tierOf(v, p);
+      if (tier && (!best || tier < best.tier)) best = { v, tier };
+    }
+    return best;
+  };
   for (const p of passages || []) {
     const reference = `${p.book} ${p.chapter}장`;
     if (apiKey) {
       try {
-        let best = firstIn([...pool.values()], p); // 앞 장 검색에서 이 장도 나왔으면 다시 검색하지 않습니다
-        if (!best) {
+        let best = bestOf([...pool.values()], p); // 앞 장 검색에서 이미 나온 영상 중에도 찾아봅니다
+        if (!best || best.tier > 1) {
           for (const q of readingQueries(p.book, p.chapter)) {
-            const found = await search(q, apiKey, { maxResults: 8, fetchImpl });
+            const found = await search(q, apiKey, { maxResults: 10, fetchImpl });
             found.forEach((v) => pool.set(v.video_id, v));
-            best = firstIn(found, p);
-            if (best) break;
+            const top = bestOf(found, p);
+            if (top && (!best || top.tier < best.tier)) best = top;
+            if (best && best.tier === 1) break;
           }
         }
+        if (best) best = best.v;
         if (best) {
           out.push({ reference, book: p.book, chapter: p.chapter, video_id: best.video_id, title: best.title, channel: best.channel });
           continue;

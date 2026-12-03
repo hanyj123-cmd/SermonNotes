@@ -470,14 +470,23 @@ await t('공동체 성경읽기 영상: 검색 첫 결과를 쓰고, 우리말 �
   const none = await findReadingVideos([{ bookId: '44', book: '사도행전', chapter: 1 }], 'k', { index: idx, search: async () => [] });
   assert.equal(none.length, 0); // 다른 판 색인은 쓰지 않음
 });
-await t('공동체 성경읽기 영상: 앞 장 검색에 나온 "10-11장" 영상은 다시 검색하지 않음', async () => {
+await t('공동체 성경읽기 영상: 애니메이션(공동체성경읽기 채널의 "역대상 5장")을 다른 채널·전체 통독보다 먼저 고름', async () => {
+  const search = async () => [
+    { video_id: 'RANGERANGE1', title: '역대상1-5장 듣기', channel: '인성한목사tv' },
+    { video_id: 'WHOLEWHOLE1', title: '[개역 개정] 역대상 전체 통독하기', channel: '공동체성경읽기' },
+    { video_id: 'ANIMATION01', title: '역대상 5장', channel: '공동체성경읽기' },
+  ];
+  const got = await findReadingVideos([{ bookId: '13', book: '역대상', chapter: 5 }], 'k', { search });
+  assert.equal(got[0].video_id, 'ANIMATION01');
+});
+await t('공동체 성경읽기 영상: 앞 장 검색에 나온 "10-11장" 영상으로 두 장 모두 연결', async () => {
   const queries = [];
   const search = async (q) => {
     queries.push(q);
     return [{ video_id: 'AAAAAAAAAAA', title: '[하루 20분 공동체성경읽기] 10/16 마가복음 10-11장', channel: '드라마바이블' }, { video_id: 'BBBBBBBBBBB', title: '마가복음 12장 강해', channel: 'x' }];
   };
   const got = await findReadingVideos([{ book: '마가복음', chapter: 10 }, { book: '마가복음', chapter: 11 }], 'key', { search });
-  assert.equal(queries.length, 1);
+  assert.ok(queries.length >= 1);
   assert.deepEqual(got.map((v) => v.video_id), ['AAAAAAAAAAA', 'AAAAAAAAAAA']);
 });
 const dailyAi = (fail = []) => ({
