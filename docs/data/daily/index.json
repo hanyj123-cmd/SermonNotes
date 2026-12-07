@@ -1,6 +1,12 @@
 {
- "updated": "2026-12-07T04:06:47.022Z",
+ "updated": "2026-12-07T11:03:30.642Z",
  "days": [
+  {
+   "date": "2026-12-08",
+   "refs": "역대하 8장 · 사도행전 9장",
+   "complete": false,
+   "note": "qt: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anth / study: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anth / group: 400 {\"type\":\"error\",\"error\":{\"type\":"
+  },
   {
    "date": "2026-12-07",
    "refs": "역대하 7장 · 사도행전 8장",
@@ -338,9 +344,11 @@
   }
  ],
  "dawn_check": {
-  "at": "2026-12-07T04:06:47.022Z",
+  "at": "2026-12-07T11:03:30.642Z",
   "log": [
+   "   건너뜀 BAInzS_gkqM (2026-12-07): 지금 라이브 중 (방송이 끝난 뒤 처리)",
    "   채널 업로드(UUhHYs_H_lWNlQNexf_m3YFQ) 새벽기도 최근: 2026-12-07 [2026.12.7] 새벽기도회 (역대하 7장) - 강삼엘 목사 | 2026-12-05 [2026.12.5] 새벽기도회 (역대하 5장) - 전대혁 목사 | 2026-12-04 [2026.12.4] 새벽기도회 (역대하 3,4장) - 최형종 목사",
+   "   건너뜀 BAInzS_gkqM (2026-12-07): 지금 라이브 중 (방송이 끝난 뒤 처리)",
    "🙏 새벽기도 영상: 재생목록 583편 확인 → 0일 연결 (새로 연결할 영상 없음)"
   ]
  }
