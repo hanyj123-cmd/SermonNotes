@@ -1,6 +1,12 @@
 {
- "updated": "2026-12-12T06:26:54.337Z",
+ "updated": "2026-12-12T11:00:42.388Z",
  "days": [
+  {
+   "date": "2026-12-13",
+   "refs": "역대하 14-15장 · 시편 66-67장 · 사도행전 14장",
+   "complete": false,
+   "note": "qt: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anth / study: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anth / group: 400 {\"type\":\"error\",\"error\":{\"type\":"
+  },
   {
    "date": "2026-12-12",
    "refs": "역대하 13장 · 사도행전 13장",
@@ -368,7 +374,7 @@
   }
  ],
  "dawn_check": {
-  "at": "2026-12-12T06:26:54.337Z",
+  "at": "2026-12-12T11:00:42.388Z",
   "log": [
    "   채널 업로드(UUhHYs_H_lWNlQNexf_m3YFQ) 새벽기도 최근: 2026-12-11 [2026.12.11] 새벽기도회 (역대하 11-12장 ) - 윤정환 목 | 2026-12-10 [2026.12.10] 새벽기도회 (역대하 10장) - 윤정환 목사 | 2026-12-09 [2026.12.9] 새벽기도회 (역대하 9장) - 김승헌 목사",
    "🙏 새벽기도 영상: 재생목록 586편 확인 → 0일 연결 (새로 연결할 영상 없음)"
