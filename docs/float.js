@@ -101,7 +101,16 @@ function buildFloat() {
 
   const titleEl = h('span', { class: 'fp-title' });
   const closeBtn = h('button', { class: 'fp-btn fp-close', type: 'button', 'aria-label': '재생 창 닫기', title: '닫기' }, icon('close'));
-  const bar = h('div', { class: 'fp-bar', title: '끌어서 옮기기' }, h('span', { class: 'fp-grip', 'aria-hidden': 'true' }, icon('grip')), titleEl, closeBtn);
+  const outBtn = h('a', { class: 'fp-btn fp-out', target: '_blank', rel: 'noopener', 'aria-label': '유튜브에서 열기', title: '유튜브에서 열기' }, icon('external'), h('span', { text: '유튜브' }));
+  // 누르는 순간에 지금 영상부터 남은 목록과 자리를 담습니다
+  const aim = () => {
+    const list = (el._list || []).map((x) => x.id);
+    const at = list.indexOf(el._vid);
+    outBtn.href = ytUrl(at < 0 ? el._vid : list.slice(at), el._player && el._player.getCurrentTime ? el._player.getCurrentTime() : 0);
+  };
+  outBtn.addEventListener('pointerdown', aim);
+  outBtn.addEventListener('click', () => (aim(), pauseFloat()));
+  const bar = h('div', { class: 'fp-bar', title: '끌어서 옮기기' }, h('span', { class: 'fp-grip', 'aria-hidden': 'true' }, icon('grip')), titleEl, outBtn, closeBtn);
   const body = h('div', { class: 'fp-body' });
 
   // 조절 막대: 진행 막대 / 뒤로 15초 · 재생 · 앞으로 15초 · 배속 · 볼륨
@@ -125,6 +134,7 @@ function buildFloat() {
   const el = h('div', { class: 'float-player', role: 'dialog', 'aria-label': '재생 창' }, bar, body, controls, listBox, grip);
   el._st = st;
   el._els = { titleEl, body, controls, listBox };
+  el._aim = aim;
   el._speed = savedSpeed();
   speedSel.value = String(el._speed);
 
@@ -363,6 +373,7 @@ function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null,
   titleEl.textContent = title || '재생 중';
   mountPlayer(id, title, start);
   keepFloat(start);
+  floatEl._aim();
   floatEl.hidden = false;
   paintFloatList(floatEl);
   fitFloat(floatEl, floatEl._st); // 화면에 붙인 뒤 실제 높이로 위치를 맞춥니다
@@ -392,6 +403,14 @@ function restoreFloat() {
   }
 }
 
+/** 잠시 멈춤 (유튜브로 나갈 때 두 곳에서 함께 나오지 않게) */
+function pauseFloat() {
+  try {
+    if (floatEl && floatEl._player && floatEl._player.pauseVideo) floatEl._player.pauseVideo();
+  } catch {
+    /* 아직 준비 전 */
+  }
+}
 function closeFloatPlayer() {
   if (!floatEl) return;
   try {

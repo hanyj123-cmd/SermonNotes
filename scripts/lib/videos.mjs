@@ -71,3 +71,78 @@ export async function lifeVideos(have, days, byName, apiKey, { fetchImpl = fetch
   log(`🎬 생명의 삶 영상: ${Object.keys(out).length}일 연결 (새로 ${Object.keys(out).filter((d) => out[d].id !== have[d]?.id).join(', ') || '없음'})`);
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
+
+/* ---------- 장마다의 설교와 강의: 정해 둔 채널 안에서만 ---------- */
+export const LECTURE_CHANNELS = [
+  ['CBS성서학당', 'UCxFohOTbYm0KpjF9krPp9zA'],
+  ['삼일교회', 'UCdUkQwI7Ozo5KnTGMPhzuhw'],
+  ['분당우리교회', 'UCBh3Qv-rKu6ZDxEcrio70Hw'],
+  ['CGN', 'UCB8GtWm-5xKmIeh9ssIDyBA'],
+  ['CGN 생명의 삶', 'UCbaI7e7lhkfLSdMUfd5Fy0Q'],
+  ['온누리교회', 'UC-JbwIkZI1f3Bings3VO3Sg'],
+  ['선한목자교회', 'UCjXMsndMsc538jppd4zqnCg'],
+];
+/** 제목이 그 장을 다루는지. 「로마서 2:1-16」 「롬 2장」 「스가랴 9-14장」 은 맞고, 「로마서 2강」 은 아닙니다. 다루는 장 수를 돌려줍니다 (아니면 0) */
+export function lectureSpan(title, name, short, c) {
+  const t = String(title || '').replace(/[\u200b-\u200f\ufeff]/g, '').replace(/[~–—〜]/g, '-');
+  if (/통독|성경\s*읽기|낭독|찬양|워십|특송|shorts/i.test(t)) return 0;
+  let best = 0;
+  for (const b of new Set([name, short].filter(Boolean)))
+    for (const m of t.matchAll(new RegExp(`(^|[^가-힣])${b}\\s*(?:제\\s*)?(\\d{1,3})\\s*([장편]?)\\s*(?::\\s*\\d+[상하]?)?(?:\\s*-\\s*(\\d{1,3})\\s*(:\\s*\\d+)?\\s*([장편]?))?\\s*([강회번부과]?)`, 'g'))) {
+      const from = Number(m[2]);
+      const verse = /^[^-]*:/.test(m[0]);
+      // 「2:1-16」의 16은 절, 「2-3장」 「2:1-3:4」의 3은 장
+      const to = m[4] && (m[5] || (!verse && !m[3]) || m[6]) ? Number(m[4]) : from;
+      if (m[7] && !verse && !m[3] && !m[6]) continue; // 「로마서 2강」
+      if (!verse && !m[3] && !m[6]) continue; // 「로마서 2」 만으로는 장인지 알 수 없음
+      if (c >= from && c <= to) best = best ? Math.min(best, to - from + 1) : to - from + 1;
+    }
+  return best;
+}
+const secs = (iso) => {
+  const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(String(iso || ''));
+  return m ? Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0) : 0;
+};
+/**
+ * have = { _: { d, n }, '45.2': { at, v: [{ id, t, ch, m }] } }. 가까운 날의 장부터 채웁니다.
+ * 유튜브 찾기는 한 번에 100점이고 하루 10,000점까지라, 하루 budget 번까지만 찾습니다.
+ */
+export async function chapterLectures(have, chapters, apiKey, { today, fetchImpl = fetch, log = () => {}, budget = 63 } = {}) {
+  const out = { ...have };
+  const used = have._?.d === today ? have._ : { d: today, n: 0 };
+  const old = (at) => (Date.parse(today) - Date.parse(at)) / 86400000 > 45; // 못 찾은 장은 한참 뒤에 다시
+  const call = async (ep, p) => {
+    const r = await fetchImpl(`${API}/${ep}?${new URLSearchParams({ ...p, key: apiKey })}`);
+    if (!r.ok) throw new Error(`YouTube API 오류 (${r.status})`);
+    return r.json();
+  };
+  let made = 0;
+  try {
+    for (const x of chapters) {
+      const cur = out[x.k];
+      if (cur && (cur.v.length || !old(cur.at))) continue;
+      if (used.n + LECTURE_CHANNELS.length > budget) break;
+      const ref = `${x.name} ${x.c}${x.name === '시편' ? '편' : '장'}`;
+      const picks = [];
+      for (const [ch, channelId] of LECTURE_CHANNELS) {
+        used.n++;
+        const d = await call('search', { part: 'snippet', type: 'video', channelId, q: ref, maxResults: '25', videoEmbeddable: 'true' });
+        const hit = (d.items || []).map((it) => ({ id: it.id?.videoId, n: lectureSpan(plain(it.snippet?.title), x.name, x.short, x.c) })).filter((y) => y.id && y.n && y.n <= 4).slice(0, 6);
+        if (!hit.length) continue;
+        const det = await call('videos', { part: 'snippet,status,contentDetails', id: hit.map((y) => y.id).join(',') });
+        const ok = (det.items || []).filter((it) => it.snippet?.channelId === channelId && it.snippet?.liveBroadcastContent === 'none' && it.status?.embeddable && it.status?.privacyStatus !== 'private' && secs(it.contentDetails?.duration) >= 300 && secs(it.contentDetails?.duration) <= 5400);
+        ok.sort((a, b) => hit.find((y) => y.id === a.id).n - hit.find((y) => y.id === b.id).n); // 그 장만 다룬 것 먼저
+        for (const it of ok.slice(0, 2)) picks.push({ id: it.id, t: plain(it.snippet.title).slice(0, 110), ch, m: Math.round(secs(it.contentDetails.duration) / 60) });
+      }
+      out[x.k] = { at: today, v: picks };
+      made++;
+      log(`   🎓 ${ref}: ${picks.length}편 (${[...new Set(picks.map((p) => p.ch))].join(', ') || '없음'})`);
+    }
+  } catch (e) {
+    log(`::warning::설교와 강의를 찾다가 멈췄습니다: ${String(e.message || e).slice(0, 160)}`);
+  }
+  out._ = used;
+  log(`🎓 설교와 강의: 새로 ${made}장, 오늘 찾기 ${used.n}번`);
+  return out;
+}
+const plain = (s) => String(s || '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[\u200b-\u200f\ufeff]/g, '').replace(/\s+/g, ' ').trim();

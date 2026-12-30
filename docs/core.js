@@ -21,6 +21,14 @@ function h(tag, attrs = {}, ...children) {
 
 /* ---------- 날짜 (모두 토론토 기준) ---------- */
 const TZ = 'America/Toronto';
+/** 사이트 버전. index.html 의 ?v= 와 같게 올립니다 */
+const VERSION = '12.4';
+/** 맨 밑 줄: 버전과 마지막으로 새로 올라온 때 (GitHub 이 사이트를 올릴 때마다 바뀝니다. 새 묵상이나 설명이 올라와도 바뀌어요) */
+function versionLine() {
+  const at = new Date(document.lastModified);
+  const when = isNaN(at) ? '' : `, ${new Intl.DateTimeFormat('ko-KR', { timeZone: TZ, year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(at)} 업데이트`;
+  return `말씀결 버전 ${VERSION}${when}`;
+}
 const DOW = ['주일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
 const DOW_SHORT = ['주일', '월', '화', '수', '목', '금', '토'];
 function localToday() {
@@ -180,6 +188,16 @@ function inlineMd(text) {
 const ytId = (v) => (/^[A-Za-z0-9_-]{11}$/.test(String(v || '')) ? String(v) : '');
 /** 재생기 API 를 못 쓸 때만 쓰는 기본 퍼가기 화면 */
 const embedPlayer = (id, title) => h('iframe', { class: 'yt-frame', src: `https://www.youtube.com/embed/${id}?playsinline=1&rel=0&modestbranding=1&autoplay=1`, title: title || '유튜브 영상', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' });
+/** 유튜브에서 열기 주소. 여러 편이면 차례로 이어지는 재생목록으로 열립니다 */
+function ytUrl(ids, at = 0) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter(ytId).slice(0, 50);
+  if (!list.length) return '';
+  return list.length > 1 ? `https://www.youtube.com/watch_videos?video_ids=${list.join(',')}` : `https://www.youtube.com/watch?v=${list[0]}${at > 5 ? `&t=${Math.floor(at)}s` : ''}`;
+}
+/** 「유튜브에서 열기」 단추. 사이트 안에서 나오던 영상은 멈춥니다 */
+const ytLink = (ids, cls = 'yt-link', text = '유튜브에서 열기') => (ytUrl(ids) ? h('a', { class: cls, href: ytUrl(ids), target: '_blank', rel: 'noopener', 'aria-label': '유튜브에서 열기', onclick: pauseFloat }, icon('external'), text ? h('span', { text }) : null) : null);
+/** 영상 · 음악 한 줄: 누르면 사이트 안에서, 오른쪽 단추는 유튜브에서 */
+const mediaRow = (ic, title, sub, onclick, ids) => h('div', { class: 'media-line' }, h('button', { type: 'button', class: 'media-row', onclick }, h('span', { class: 'media-ic' }, icon(ic)), h('span', { class: 'media-text' }, h('strong', { text: title }), h('span', { text: sub }))), ytLink(ids, 'yt-link', '유튜브'));
 /** 재생 시작: 언제나 이 사이트 안의 떠 있는 창(float.js)에서 */
 const startPlayback = (id, title, opts) => openFloatPlayer(id, title, opts);
 

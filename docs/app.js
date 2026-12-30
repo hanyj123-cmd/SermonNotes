@@ -60,6 +60,7 @@ function redrawQuietly() {
   restoreSession();
   restoreGameCache();
   drawHeader();
+  document.getElementById('site-foot').textContent = versionLine();
   // 알림이나 링크로 단계 화면을 바로 열었을 때도, 뒤로 가면 일독 메뉴가 나오게 한 칸을 깔아 둡니다
   const m = /^#\/([yl])\/(\d{4}-\d{2}-\d{2})\/\w+/.exec(location.hash);
   if (m && history.length <= 2) {

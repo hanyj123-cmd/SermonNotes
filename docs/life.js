@@ -45,12 +45,12 @@ function playLifeChapters(date) {
 const lifeChapterRefs = (date) => lifeSegs(date).map((s) => chapterOf(s.k).ref).join(', ');
 function lifeMedia(date) {
   const v = lifeVideo(date);
-  const row = (ic, title, sub, onclick) => h('button', { type: 'button', class: 'media-row', onclick }, h('span', { class: 'media-ic' }, icon(ic)), h('span', { class: 'media-text' }, h('strong', { text: title }), h('span', { text: sub })));
   return h(
     'div',
     { class: 'media-rows' },
     v ? null : date >= localToday() ? h('div', { class: 'media-row is-wait' }, h('span', { class: 'media-ic' }, icon('clock')), h('span', { class: 'media-text' }, h('strong', { text: '생명의 삶 영상' }), h('span', { text: 'CGN에 올라오면 여기에 나타나요' }))) : null,
-    lifeSegs(date).length ? row('book', '성경 장 전체 영상', `${lifeChapterRefs(date)}, 공동체성경읽기`, () => playLifeChapters(date)) : null,
+    lifeSegs(date).length ? mediaRow('book', '성경 장 전체 영상', `${lifeChapterRefs(date)}, 공동체성경읽기`, () => playLifeChapters(date), lifeSegs(date).map((s) => Y.videos[s.k])) : null,
+    musicRow(musicFor(date)),
   );
 }
 const lifeToday = () => {
@@ -159,7 +159,7 @@ function renderLifeDay(date, guide) {
             h('p', { class: 'hero-date', text: `${dateLabel(date)}${date === localToday() ? '' : date > localToday() ? ', 미리 보기' : ', 지난 묵상'}` }),
             h('h1', { class: 'hero-ref' }, h('span', { text: lifeRef(date).replace(/\s*\d+:.*$/, '') }), h('span', { text: (/\d+:.*$/.exec(lifeRef(date)) || [''])[0] })),
             guide ? h('p', { class: 'hero-title', text: guide.t }) : null,
-            lifeVideo(date) ? h('button', { type: 'button', class: 'btn big hero-play', onclick: () => playLife(date) }, icon('play'), '생명의 삶 영상 보기') : null,
+            lifeVideo(date) ? h('div', { class: 'hero-plays' }, h('button', { type: 'button', class: 'btn big hero-play', onclick: () => playLife(date) }, icon('play'), '생명의 삶 영상 보기'), ytLink(lifeVideo(date).id, 'hero-yt')) : null,
             weekStrip(date, 'l', (d) => !!L.plan.days[d], (d) => (L.days.has(d) ? 'ok' : '')),
           ),
         ),
@@ -215,7 +215,7 @@ function renderLifeRead(date, guide) {
           'div',
           { class: 'rd-main' },
           h('div', { class: 'rd-bar' }, h('strong', { class: 'rd-ref', text: lifeRef(date) }), sizer()),
-          h('div', { class: 'rd-sub' }, vers, lifeVideo(date) ? h('button', { type: 'button', class: 'mini-btn wide-only', onclick: () => playLifeChapters(date) }, icon('play'), '장 전체') : null, side.opener, view.listButton),
+          h('div', { class: 'rd-sub' }, vers, lifeVideo(date) ? h('button', { type: 'button', class: 'mini-btn wide-only', onclick: () => playLifeChapters(date) }, icon('play'), '장 전체') : null, side.shower, side.opener, view.listButton),
           view.el,
           h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (lifeVideo(date) ? playLife(date) : playLifeChapters(date)) }, icon('play'), lifeVideo(date) ? '영상 보기' : '장 전체 영상'), guide ? bigNext('묵상 도우미', () => lifeGo(date, 'help')) : bigNext('묵상 메뉴로', () => leaveFlow(`#/l/${date}`))),
         ),
@@ -290,7 +290,7 @@ function renderLifePray(date, guide) {
       'div',
       { class: 'step-page' },
       lifeHead(date, 'pray'),
-      h('div', { class: 'pray' }, h('p', { class: 'meta', text: `${lifeRef(date)}, 오늘을 여는 기도` }), h('div', { class: 'pray-text' }, guide.pr.map((t) => h('p', { text: t })))),
+      h('div', { class: 'pray' }, h('p', { class: 'meta', text: `${lifeRef(date)}, 오늘을 여는 기도` }), h('div', { class: 'media-rows pray-music' }, musicRow(musicFor(date))), h('div', { class: 'pray-text' }, guide.pr.map((t) => h('p', { text: t })))),
       h('footer', { class: 'step-foot' }, bigNext('아멘', () => {
         if (auth.user) saveNoteField(id, 'lf.pray', '1'), lifeMark(date);
         lifeGo(date, 'quiz');

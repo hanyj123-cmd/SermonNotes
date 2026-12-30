@@ -219,3 +219,16 @@ test('영상 제목에서 장과 날짜를 읽는다', async () => {
   const got = await lifeVideos({ '2026-12-28': { id: 'ddddddddddd', t: '', s: '' } }, { '2026-12-28': '미가 6:9-16', '2026-12-29': '미가 7:1-6', '2026-12-30': '미가 7:7-13' }, names, 'k', { fetchImpl });
   assert.deepEqual(got, { '2026-12-28': { id: 'ddddddddddd', t: '', s: '' }, '2026-12-29': { id: 'aaaaaaaaaaa', t: '정의가 사라진 시대의 참상', s: '신동식 목사' } });
 });
+
+import { lectureSpan } from '../lib/videos.mjs';
+import { checkAll } from '../check-deep.mjs';
+test('설교와 강의 제목이 그 장인지 가린다', () => {
+  const is = (t, c, n = '로마서', s = '롬') => lectureSpan(t, n, s, c);
+  assert.equal(is('복음의 능력 (로마서 2:1-16) | 온누리교회', 2), 1);
+  assert.equal(is('롬 2장 강해', 2), 1);
+  assert.equal(is('2026년12월28일/월새벽/이사야 63:15-64:12/', 64, '이사야', '사'), 2);
+  assert.equal(is('[새벽기도회] 스가랴 9-14장, 누가복음 23장', 12, '스가랴', '슥'), 6);
+  assert.equal(is('로마서 2장 1-16절', 2), 1);
+  for (const [t, c] of [['김흥규 목사 로마서 2강 "복음"', 2], ['로마서 2:1-16', 16], ['로마서 12:1-2', 2], ['로마서 12장', 2], ['공동체성경읽기 로마서 2장', 2]]) assert.equal(is(t, c), 0, t);
+});
+test('자세히 보기 글이 모양에 맞는다', () => assert.deepEqual(checkAll(), []));

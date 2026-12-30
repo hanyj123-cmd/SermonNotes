@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chapterVideos, lifeVideos } from './lib/videos.mjs';
+import { chapterVideos, chapterLectures, lifeVideos } from './lib/videos.mjs';
 import { torontoDate, torontoHour, isDate, isSunday, fetchReading, fetchPassage } from './lib/daily.mjs';
 import { lifeSegs, parsePlanCsv, buildLife } from './lib/life.mjs';
 import { createGemini, isGeminiModel, GEMINI_DEFAULT_MODEL } from './lib/gemini.mjs';
@@ -132,6 +132,9 @@ export async function run({ store, ai, youtubeKey = '', categories = ['daily'], 
     const file = (f, fn) => fn().then((x) => fs.writeFileSync(f, JSON.stringify(x)), (e) => log(`::warning::영상을 연결하지 못했습니다: ${String(e.message || e).slice(0, 200)}`));
     const lv = path.join(lifeDir, 'videos.json');
     await file(lv, () => lifeVideos(readJson(lv, {}), readJson(path.join(lifeDir, 'schedule.json'), { days: {} }).days, byName, youtubeKey, { fetchImpl, log }));
+    const lec = year('lectures.json');
+    const soon = Array.from({ length: AHEAD_DAYS + 1 }, (_, i) => torontoDate(i, now)).flatMap(chapters);
+    await file(lec, () => chapterLectures(readJson(lec, {}), [...new Map(soon.map((x) => [x.k, x])).values()], youtubeKey, { today: torontoDate(0, now), fetchImpl, log }));
     if (categories.includes('chapter_videos')) await file(year('videos.json'), () => chapterVideos(readJson(year('videos.json'), {}), byName, youtubeKey, { fetchImpl, log }));
   }
 

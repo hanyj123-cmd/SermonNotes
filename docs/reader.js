@@ -126,7 +126,14 @@ function sidePanel(firstLabel, firstContent) {
   let sheetTab = 'v';
   const box = h('div', { class: 'rd-side-in' });
   const seg = h('div', { class: 'side-tabs', role: 'group', 'aria-label': '옆 칸에 볼 것' });
-  const el = h('aside', { class: 'rd-side', 'aria-label': firstLabel }, seg, box);
+  // 가로 화면에서 옆 칸 열고 닫기 (기본은 열림, 이 기기에 기억)
+  const setOpen = (on) => {
+    store.set('sn-side', on ? 1 : 0);
+    el.closest('.rd-grid')?.classList.toggle('side-off', !on);
+  };
+  const hider = h('button', { type: 'button', class: 'side-hide', onclick: () => (setOpen(false), shower.focus({ preventScroll: true })) }, h('span', { text: '닫기' }), icon('next'));
+  const shower = h('button', { type: 'button', class: 'mini-btn side-show', onclick: () => setOpen(true) }, icon('prev'), `${firstLabel} 열기`);
+  const el = h('aside', { class: 'rd-side', 'aria-label': firstLabel }, h('div', { class: 'side-head' }, seg, hider), box);
   const drawSeg = (target, list, cur, pick) => target.replaceChildren(...list.map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => pick(k) }, t)));
   const scrollTo = (root, scroller, k, n) => {
     // 그 절을 다루는 것 가운데 가장 좁은 것 (여러 절을 묶은 글보다 그 절만 다룬 글 먼저)
@@ -169,7 +176,9 @@ function sidePanel(firstLabel, firstContent) {
   return {
     el,
     opener,
+    shower,
     set(next) {
+      el.closest('.rd-grid')?.classList.toggle('side-off', store.get('sn-side', 1) === 0);
       segs = next;
       if (tab !== 'guide') box.replaceChildren();
       el.scrollTop = 0;
@@ -177,6 +186,7 @@ function sidePanel(firstLabel, firstContent) {
     },
     openVerse(k, n) {
       if (!isWide()) return openSheetAt('v', [k, n]);
+      setOpen(true);
       tab = 'v';
       draw([k, n]);
     },
