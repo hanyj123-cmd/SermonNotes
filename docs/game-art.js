@@ -2,9 +2,15 @@
 // 캐릭터는 겹쳐 그리는 방식: 배경 → 동물 친구(뒤) → 뒷머리 → 몸·옷 → 갑옷 → 팔·손 도구 → 머리·얼굴 → 앞머리 → 머리 장식.
 // 이 파일은 그림만 만듭니다. 아이템 이름·값은 game-data.js 에 있습니다.
 
-const ART_LINE = '#3b2e4a'; // 외곽선 색 (스티커 느낌)
+const ART_LINE = '#4a382c'; // 외곽선 색 (따뜻한 밤색)
+/** 색을 밝게(+) · 어둡게(-) */
+const tint = (hex, k) => {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k));
+  return `#${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => f(v).toString(16).padStart(2, '0')).join('')}`;
+};
 const SKIN = { s1: ['#ffe2cc', '#f4c4a4'], s2: ['#f1c79f', '#dba57c'], s3: ['#c98e63', '#a96f48'] };
-const HAIR_COLOR = { black: '#2c2433', brown: '#6b4428', auburn: '#9a4b2c', gray: '#a7aab3', blond: '#d9a84e', midnight: '#2f3b78', rose: '#e98aab', lavender: '#b49ae0', platinum: '#efe4c4' };
+const HAIR_COLOR = { black: '#3a2c26', brown: '#6b4428', auburn: '#9a4b2c', gray: '#a7aab3', blond: '#d9a84e', midnight: '#2f3b78', rose: '#e98aab', lavender: '#b49ae0', platinum: '#efe4c4' };
 const TIER = {
   bronze: { base: '#c98a4b', hi: '#ecb983', lo: '#9a6331' },
   silver: { base: '#b9c4cf', hi: '#eef3f7', lo: '#8794a3' },
@@ -109,8 +115,10 @@ function bgArt(id) {
         ${[[20, 40], [180, 30], [40, 110], [166, 100], [110, 20]].map(([x, y]) => sparkle(x, y, 6)).join('')}
         <path d="M0 198 H200 V250 H0Z" fill="#f2c45a"/><path d="M84 198 H116 L136 250 H64Z" fill="#ffe28a" opacity=".9"/>`;
     default:
-      return `<defs><linearGradient id="gbBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9f1ff"/><stop offset="1" stop-color="#f6fbef"/></linearGradient></defs>
-        <rect width="200" height="250" rx="26" fill="url(#gbBase)"/><ellipse cx="100" cy="226" rx="80" ry="16" fill="#dde9d0"/>`;
+      return `<defs><linearGradient id="gbBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffeea6"/><stop offset=".7" stop-color="#fffbe0"/></linearGradient></defs>
+        <rect width="200" height="250" fill="url(#gbBase)"/><circle cx="158" cy="42" r="17" fill="#fffdf0"/><circle cx="158" cy="42" r="27" fill="#fffdf0" opacity=".45"/>
+        <path d="M0 196 Q46 172 104 190 T200 180 V250 H0Z" fill="#d6e3a2"/><path d="M0 214 Q70 198 130 212 T200 206 V250 H0Z" fill="#bdd283"/>
+        <g fill="#ffb6c1">${[[22, 222], [176, 226], [160, 214]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.4"/><circle cx="${x}" cy="${y}" r="1.2" fill="#fff6c9"/>`).join('')}</g>`;
   }
 }
 
@@ -147,7 +155,8 @@ function hairBack(style, c) {
 }
 function hairFront(style, c) {
   const st = `fill="${c}" stroke="${ART_LINE}" stroke-width="3.5" stroke-linejoin="round"`;
-  const shine = `<path d="M72 50 Q86 40 102 42" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="5" stroke-linecap="round"/>`;
+  // 머릿결: 빛나는 띠와 가는 결 몇 가닥
+  const shine = `<path d="M66 58 Q82 45 104 45" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="5.5" stroke-linecap="round"/><path d="M113 46 Q119 47 124 49" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="5.5" stroke-linecap="round"/><path d="M96 38 Q92 52 94 66 M118 40 Q124 50 124 62 M76 44 Q70 54 68 66" fill="none" stroke="${ART_LINE}" stroke-opacity=".28" stroke-width="2" stroke-linecap="round"/>`;
   switch (style) {
     case 'hair_curly':
       return `<g ${st}>${[[58, 64, 16], [76, 48, 17], [100, 42, 18], [124, 48, 17], [142, 64, 16], [50, 84, 12], [150, 84, 12]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>
@@ -181,10 +190,12 @@ function hairFront(style, c) {
 /* ---------- 몸 · 옷 ---------- */
 function bodyArt(robeId, skin) {
   const r = ROBE[robeId] || ROBE.robe_brown;
-  return `<path d="M68 150 Q100 138 132 150 L146 220 Q100 234 54 220Z" fill="${r.base}" stroke="${ART_LINE}" stroke-width="3.5" stroke-linejoin="round"/>
-    <path d="M100 146 L100 226" stroke="${r.lo}" stroke-width="3" opacity=".55"/>
-    <path d="M86 146 L100 166 L114 146" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M56 214 Q100 228 144 214" fill="none" stroke="${r.trim}" stroke-width="4"/>
+  return `<path d="M70 149 Q100 138 130 149 C137 170 144 197 150 218 Q100 236 50 218 C56 197 63 170 70 149Z" fill="${r.base}" stroke="${ART_LINE}" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M118 147 L130 149 C137 170 144 197 150 218 Q137 224 122 226 C128 198 126 170 118 147Z" fill="${r.lo}" opacity=".34"/>
+    <path d="M80 200 Q78 213 74 224 M100 198 V228 M120 200 Q122 213 126 224" fill="none" stroke="${r.lo}" stroke-width="2.6" stroke-linecap="round" opacity=".75"/>
+    <path d="M71 152 Q100 172 129 152 Q100 138 71 152Z" fill="${r.lo}" opacity=".5"/>
+    <path d="M85 146 L100 168 L115 146" fill="${skin[1]}" stroke="${ART_LINE}" stroke-width="3" stroke-linejoin="round"/><path d="M82 147 L100 173 L118 147" fill="none" stroke="${r.trim}" stroke-width="3.4" stroke-linejoin="round"/>
+    <path d="M53 212 Q100 229 147 212" fill="none" stroke="${r.trim}" stroke-width="4.5"/>
     ${robeId === 'robe_star' ? `<g fill="${r.trim}">${[[74, 196], [120, 204], [96, 186], [130, 178], [70, 172]].map(([x, y]) => `<path d="M${x} ${y} l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z"/>`).join('')}</g>` : ''}
     ${robeDeco(robeId, r)}`;
 }
@@ -377,7 +388,7 @@ function petArt(id) {
       <circle cx="47" cy="15" r="2" fill="${ART_LINE}"/><circle cx="54" cy="15" r="2" fill="${ART_LINE}"/><ellipse cx="50" cy="20" rx="2.5" ry="1.6" fill="#ff9fb8"/></g>`;
   }
   if (id === 'pet_dove') {
-    return `<g transform="translate(150 2)"><path d="M10 26 Q20 8 38 14 Q50 18 46 30 Q36 40 18 36Z" fill="#fff" stroke="${ART_LINE}" stroke-width="2.5" stroke-linejoin="round"/>
+    return `<g transform="translate(140 4)"><path d="M10 26 Q20 8 38 14 Q50 18 46 30 Q36 40 18 36Z" fill="#fff" stroke="${ART_LINE}" stroke-width="2.5" stroke-linejoin="round"/>
       <path d="M22 22 Q30 0 46 4 Q38 14 34 26Z" fill="#f1f5ff" stroke="${ART_LINE}" stroke-width="2.5" stroke-linejoin="round"/><circle cx="42" cy="22" r="2" fill="${ART_LINE}"/><path d="M47 24 l6 2 -6 2z" fill="#ffb347"/>
       <path d="M2 30 q6 -4 10 -2" stroke="#8fcf5a" stroke-width="3" fill="none" stroke-linecap="round"/><ellipse cx="4" cy="27" rx="4" ry="2.4" fill="#8fcf5a"/></g>`;
   }
@@ -440,19 +451,25 @@ function petArt(id) {
 }
 
 /* ---------- 얼굴 ---------- */
-function faceArt(skin, mood) {
-  const mouth = mood === 'cheer' ? `<path d="M90 116 Q100 130 110 116Z" fill="#9b3d4a" stroke="${ART_LINE}" stroke-width="2.5" stroke-linejoin="round"/><path d="M95 122 Q100 126 105 122" fill="#ff8a9a"/>` : mood === 'sad' ? `<path d="M93 122 Q100 116 107 122" fill="none" stroke="${ART_LINE}" stroke-width="3" stroke-linecap="round"/>` : `<path d="M92 117 Q100 125 108 117" fill="none" stroke="${ART_LINE}" stroke-width="3" stroke-linecap="round"/>`;
-  const eyes = mood === 'cheer' ? `<path d="M72 102 Q80 92 88 102 M112 102 Q120 92 128 102" fill="none" stroke="${ART_LINE}" stroke-width="4" stroke-linecap="round"/>` : `<ellipse cx="80" cy="100" rx="8" ry="10" fill="#2b2238"/><ellipse cx="120" cy="100" rx="8" ry="10" fill="#2b2238"/>
-      <circle cx="83" cy="96" r="3.2" fill="#fff"/><circle cx="123" cy="96" r="3.2" fill="#fff"/><circle cx="78" cy="104" r="1.5" fill="#fff"/><circle cx="118" cy="104" r="1.5" fill="#fff"/>`;
-  return `<circle cx="100" cy="92" r="54" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3.5"/>
-    <ellipse cx="100" cy="140" rx="30" ry="6" fill="${skin[1]}" opacity=".35"/>
+const LASHES = /^hair_(long|bob|twin|wave|princess|odango|bun|braid|pony)$/;
+function faceArt(skin, mood, hair, uid) {
+  const L = `stroke="${ART_LINE}" stroke-linecap="round" stroke-linejoin="round"`;
+  const mouth = mood === 'cheer'
+    ? `<path d="M89 118 Q100 121 111 118 Q109 131 100 131 Q91 131 89 118Z" fill="#a4414c" ${L} stroke-width="2.4"/><path d="M94 127 Q100 122 106 127 Q104 130 100 130 Q96 130 94 127Z" fill="#ff96a2"/>`
+    : mood === 'sad' ? `<path d="M94 124 Q100 119 106 124" fill="none" ${L} stroke-width="2.6"/>` : `<path d="M92 120 Q96 125 100 121.5 Q104 125 108 120" fill="none" ${L} stroke-width="2.6"/>`;
+  const lash = LASHES.test(hair) ? [`M70 96 L65.5 93 M71 92 L67.5 88`, `M130 96 L134.5 93 M129 92 L132.5 88`] : ['', ''];
+  const eye = (x, k) => `<g class="ga-eye"><ellipse cx="${x}" cy="101" rx="9" ry="11.5" fill="#33231c"/><ellipse cx="${x}" cy="103.5" rx="7.2" ry="8.2" fill="url(#ge${uid})"/><circle cx="${x + 2.8}" cy="96.5" r="3.7" fill="#fff"/><circle cx="${x - 3}" cy="106" r="1.9" fill="#fff" opacity=".9"/><path d="M${x - 10} 96 Q${x} 84.5 ${x + 10} 96" fill="none" ${L} stroke-width="3.2"/>${lash[k] ? `<path d="${lash[k]}" fill="none" ${L} stroke-width="2.4"/>` : ''}</g>`;
+  const eyes = mood === 'cheer' ? `<path d="M70 104 Q79 91 88 104 M112 104 Q121 91 130 104" fill="none" ${L} stroke-width="3.8"/>${lash[0] ? `<path d="${lash.join(' ')}" fill="none" ${L} stroke-width="2.4" transform="translate(0 5)"/>` : ''}` : eye(79, 0) + eye(121, 1);
+  return `<path d="M46 88 C46 54 70 37 100 37 C130 37 154 54 154 88 C154 113 144 129 126 138 Q100 149 74 138 C56 129 46 113 46 88Z" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3.5"/>
+    <path d="M62 126 Q80 142 100 142 Q120 142 138 126 Q124 146.5 100 146.5 Q76 146.5 62 126Z" fill="${skin[1]}" opacity=".5"/>
+    <ellipse cx="66" cy="117" rx="11" ry="7.5" fill="url(#gc${uid})"/><ellipse cx="134" cy="117" rx="11" ry="7.5" fill="url(#gc${uid})"/><path d="M62 116 l2.5 -3 M67 117 l2.5 -3 M131 117 l2.5 -3 M136 116 l2.5 -3" stroke="#f0768c" stroke-width="1.5" stroke-linecap="round" opacity=".6"/>
     ${eyes}
-    <path d="M72 86 q8 -5 16 -1 M112 85 q8 -4 16 1" fill="none" stroke="${ART_LINE}" stroke-width="2.5" stroke-linecap="round" opacity=".7"/>
-    <ellipse cx="68" cy="114" rx="9" ry="5.5" fill="#ff8fa3" opacity=".5"/><ellipse cx="132" cy="114" rx="9" ry="5.5" fill="#ff8fa3" opacity=".5"/>
+    <path d="M71 84 Q79 79.5 87 83 M113 83 Q121 79.5 129 84" fill="none" ${L} stroke-width="2.6" opacity=".75"/>
+    <path d="M98.5 111.5 Q100 113.5 101.5 111.5" fill="none" stroke="${skin[1]}" stroke-width="2.6" stroke-linecap="round"/>
     ${mouth}`;
 }
 function earsArt(skin) {
-  return `<circle cx="47" cy="98" r="9" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3"/><circle cx="153" cy="98" r="9" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3"/>`;
+  return `<circle cx="47" cy="100" r="9" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3"/><circle cx="153" cy="100" r="9" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3"/><path d="M42 98 q4 -3 5 3 M158 98 q-4 -3 -5 3" fill="none" stroke="${skin[1]}" stroke-width="2.4" stroke-linecap="round"/>`;
 }
 function armsArt(robeId, skin, look) {
   const r = ROBE[robeId] || ROBE.robe_brown;
@@ -463,11 +480,12 @@ function armsArt(robeId, skin, look) {
   const ly = look.handL ? 196 : 198;
   const rx = look.handR ? 148 : 140;
   const ry = look.handR ? 194 : 198;
-  return `<path d="${lHand}" fill="none" stroke="${ART_LINE}" stroke-width="20" stroke-linecap="round"/><path d="${lHand}" fill="none" stroke="${sleeve}" stroke-width="13" stroke-linecap="round"/>
-    <path d="${rHand}" fill="none" stroke="${ART_LINE}" stroke-width="20" stroke-linecap="round"/><path d="${rHand}" fill="none" stroke="${sleeve}" stroke-width="13" stroke-linecap="round"/>
-    <circle cx="${lx}" cy="${ly}" r="8.5" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3"/><circle cx="${rx}" cy="${ry}" r="8.5" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3"/>`;
+  const arm = (d) => `<path d="${d}" fill="none" stroke="${ART_LINE}" stroke-width="20.5" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${sleeve}" stroke-width="14.5" stroke-linecap="round"/><path d="${d}" pathLength="100" fill="none" stroke="${r.trim}" stroke-width="15" stroke-dasharray="11 89" stroke-dashoffset="-80"/>`;
+  const hand = (x, y) => `<circle cx="${x}" cy="${y}" r="8.5" fill="${skin[0]}" stroke="${ART_LINE}" stroke-width="3"/><path d="M${x - 3} ${y + 3.5} q3 2.5 6 0" fill="none" stroke="${skin[1]}" stroke-width="1.8" stroke-linecap="round"/>`;
+  return `${arm(lHand)}${arm(rHand)}${hand(lx, ly)}${hand(rx, ry)}`;
 }
 
+let avatarNo = 0; // 한 화면에 캐릭터가 여럿이라 색 이름표(id)가 겹치지 않게
 /** 캐릭터 SVG 문자열. look = { skin, hair, hairColor, robe, head, handR, handL, chest, belt, feet, pet, bg } */
 function avatarSvg(look = {}, { mood = 'smile', size = 200, frame = true, crop = '' } = {}) {
   const skin = SKIN[look.skin] || SKIN.s1;
@@ -483,13 +501,11 @@ function avatarSvg(look = {}, { mood = 'smile', size = 200, frame = true, crop =
   const aura = shine
     ? `<g class="ga-aura">${[[30, 60, 7], [172, 70, 6], [24, 150, 5], [178, 150, 7], [56, 20, 5], [150, 18, 6], [16, 100, 4], [186, 110, 4]].slice(0, Math.min(8, 1 + shine)).map(([x, y, r], i) => `<g class="ga-twinkle" style="animation-delay:${(i * 0.35).toFixed(2)}s">${sparkle(x, y, r, i % 2 ? '#fff2a8' : '#ffffff')}</g>`).join('')}</g>`
     : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${size}" height="${h}" role="img" aria-label="내 캐릭터">
-    ${GOLD_DEFS}
-    ${frame ? bgArt(look.bg) : ''}
-    ${frame ? aura : ''}
-    <ellipse cx="100" cy="236" rx="48" ry="7" fill="#000" opacity=".12"/>
-    ${look.pet === 'pet_dove' ? '' : petArt(look.pet)}
-    ${covered ? '' : hairBack(hair, hc)}
+  const uid = `a${(avatarNo = (avatarNo + 1) % 100000)}`;
+  const hg = `url(#gh${uid})`;
+  const inner = `<ellipse cx="100" cy="235" rx="50" ry="7" fill="#3b3a12" opacity=".16"/>
+    ${look.pet === 'pet_peacock' ? petArt(look.pet) : ''}
+    ${covered ? '' : `<g class="ga-head">${hairBack(hair, hg)}</g>`}
     ${feetArt(look.feet)}
     ${bodyArt(look.robe, skin)}
     ${chestArt(look.chest)}
@@ -497,11 +513,21 @@ function avatarSvg(look = {}, { mood = 'smile', size = 200, frame = true, crop =
     ${handLArt(look.handL)}
     ${armsArt(look.robe, skin, look)}
     ${handRArt(look.handR)}
-    ${covered ? '' : earsArt(skin)}
-    ${faceArt(skin, mood)}
-    ${covered ? '' : hairFront(hair, hc)}
-    ${headArt(look.head)}
-    ${look.pet === 'pet_dove' ? petArt(look.pet) : ''}
+    <g class="ga-head">${covered ? '' : earsArt(skin)}
+    ${faceArt(skin, mood, covered ? '' : hair, uid)}
+    ${covered ? '' : hairFront(hair, hg)}
+    ${headArt(look.head)}</g>
+    ${look.pet && look.pet !== 'pet_peacock' ? `<g class="ga-pet">${petArt(look.pet)}</g>` : ''}`
+    // 선을 조금 가늘게 해서 부드럽게 보이게
+    .replace(/stroke-width="3\.5"/g, 'stroke-width="2.9"').replace(/stroke-width="3"/g, 'stroke-width="2.6"');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${size}" height="${h}" role="img" aria-label="내 캐릭터"${size >= 120 && !crop ? ' class="ga-live"' : ''}>
+    ${GOLD_DEFS}
+    <defs><linearGradient id="gh${uid}" gradientUnits="userSpaceOnUse" x1="70" y1="22" x2="124" y2="190"><stop offset="0" stop-color="${tint(hc, 0.16)}"/><stop offset=".38" stop-color="${hc}"/><stop offset="1" stop-color="${tint(hc, -0.22)}"/></linearGradient>
+    <linearGradient id="ge${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d2519"/><stop offset=".55" stop-color="#7d4a2a"/><stop offset="1" stop-color="#d08a4c"/></linearGradient>
+    <radialGradient id="gc${uid}"><stop offset="0" stop-color="#ff8b9c" stop-opacity=".75"/><stop offset="1" stop-color="#ff8b9c" stop-opacity="0"/></radialGradient>
+    <clipPath id="gb${uid}"><rect width="200" height="250" rx="26"/></clipPath></defs>
+    ${frame ? `<g clip-path="url(#gb${uid})">${bgArt(look.bg)}</g>${aura}` : ''}
+    ${inner}
   </svg>`;
 }
 

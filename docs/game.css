@@ -507,4 +507,10 @@
 .gm-bar-collect span { background: var(--gold) !important; }
 .ga-twinkle { transform-box: fill-box; transform-origin: center; animation: gaTwinkle 2.4s ease-in-out infinite; }
 @keyframes gaTwinkle { 0%, 100% { opacity: 0.25; transform: scale(0.6); } 50% { opacity: 1; transform: scale(1.1); } }
+/* 살아 있는 느낌: 눈을 깜빡이고, 고개를 살짝 움직이고, 친구도 까딱입니다 (큰 캐릭터만) */
+.ga-live .ga-eye { transform-box: fill-box; transform-origin: 50% 60%; animation: gaBlink 4.6s infinite; } .ga-live .ga-head { animation: gaNod 3.6s ease-in-out infinite; } .ga-live .ga-pet { transform-box: fill-box; transform-origin: 50% 100%; animation: gaPet 2.8s ease-in-out infinite; }
+@keyframes gaBlink { 0%, 94%, 100% { transform: none; } 96.5% { transform: scaleY(0.08); } }
+@keyframes gaNod { 0%, 100% { transform: none; } 50% { transform: translateY(1.6px); } }
+@keyframes gaPet { 0%, 100% { transform: none; } 50% { transform: scale(1.03, 0.97); } }
+@media (prefers-reduced-motion: reduce) { .ga-live .ga-eye, .ga-live .ga-head, .ga-live .ga-pet { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .ga-twinkle, .gm-shop-card.gm-r-legend .gm-shop-thumb::after { animation: none; } }
