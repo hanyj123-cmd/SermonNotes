@@ -218,17 +218,6 @@ function quizStrip(key, qs, go) {
   if (!s || s.done || s.off) return null;
   return h('button', { type: 'button', class: 'qz-strip', onclick: go }, h('span', {}, h('strong', { text: `풀던 퀴즈 ${s.i + 1}번` }), h('span', { text: qs[s.i].q })), h('b', { text: '퀴즈로 돌아가기' }));
 }
-/** 정답일 때 고른 답에서 꽃잎이 퍼집니다 */
-function petals(host) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const box = h('span', { class: 'qz-petals', 'aria-hidden': 'true' }, Array.from({ length: 14 }, (_, k) => {
-    const a = (k / 14) * Math.PI * 2 + 0.2;
-    const d = 70 + (k % 3) * 34;
-    return h('i', { class: `p${k % 4}`, style: `--x:${Math.round(Math.cos(a) * d * 1.7)}px;--y:${Math.round(Math.sin(a) * d)}px;--r:${k * 47}deg;animation-delay:${(k % 4) * 25}ms` });
-  }));
-  host.append(box);
-  setTimeout(() => box.remove(), 1100);
-}
 /** key: 풀던 자리를 기억할 이름. qs = [{ q, o[4], a, y }]. o: { head, note, onSkip, onFinish(result) → 덧붙일 글, onNext, nextLabel } */
 function quizFlow(key, qs, o) {
   const fresh = () => ({ sig: quizSig(qs), i: 0, picks: [], ms: [], done: false });
@@ -249,6 +238,7 @@ function quizFlow(key, qs, o) {
     const t0 = performance.now();
     const why = h('div', { class: 'qz-why', role: 'status' });
     const nextBtn = h('button', { type: 'button', class: 'btn primary big grow', disabled: true, onclick: () => {
+      stopCheer();
       if (i + 1 >= qs.length) return finish(true);
       s.i = i + 1;
       save();
@@ -271,8 +261,8 @@ function quizFlow(key, qs, o) {
       opts.classList.add('live');
       why.classList.add('live');
       bars[i].classList.add(ok ? 'hit' : 'miss');
-      sfx(ok ? 'right' : 'wrong');
-      if (ok) petals(opts.children[k]);
+      sfx(ok ? 'right' : 'wrong', n);
+      if (ok) cheer({ word: ['정답!', '맞았어요!', '훌륭해요!', '최고예요!'][n >= 5 ? 3 : i % 3], n });
       nextBtn.focus({ preventScroll: true });
       why.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
@@ -307,7 +297,8 @@ function quizFlow(key, qs, o) {
     s.done = true;
     save();
     sfx(all ? 'perfect' : 'done');
-    if (all) confetti(body, 40);
+    if (all) cheer({ word: '만점!', big: true });
+    else if (right >= qs.length * 0.7) cheer({ word: '참 잘했어요!', n: 1 });
     o.onFinish({ picks: [...s.picks], ms: [...s.ms], right, total: qs.length, say: (t) => gain.isConnected && (gain.textContent = t) });
   };
   app.replaceChildren(h('div', { class: 'step-page' }, o.head, body, foot));

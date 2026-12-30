@@ -1011,8 +1011,9 @@ async function renderQuest(id) {
         timerFill.style.animationPlayState = 'paused';
         timer.classList.add('done');
         correct[i] = ok;
-        sfx(ok ? 'right' : 'wrong');
         combo = ok ? combo + 1 : 0;
+        sfx(ok ? 'right' : 'wrong', combo);
+        if (ok) cheer({ word: ['정답!', '맞았어요!', '훌륭해요!', '최고예요!'][combo >= 5 ? 3 : i % 3], n: combo });
         bestCombo = Math.max(bestCombo, combo);
         const pts = questPoints(ok, ms[i], it.kind, combo);
         const gained = pts.base + pts.speed + pts.combo;
