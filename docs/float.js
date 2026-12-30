@@ -329,6 +329,7 @@ function makePlayer(el, id, start, play) {
             el._cued = null;
             captionsOff(e.target);
           },
+          onError: () => floatEl === el && (clearTimeout(el._watch), hintTap(el, false)), // 볼 수 없는 영상: 유튜브가 까닭을 보여 줍니다
           onAutoplayBlocked: () => floatEl === el && el._open && hintTap(el, true),
           onStateChange: (e) => {
             if (floatEl !== el || !el._open) return; // 치워 둔 재생기
