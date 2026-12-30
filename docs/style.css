@@ -326,7 +326,8 @@ input[type='time'], input[type='text'], input[type='url'], input[type='date'], i
 @media (min-width: 740px) { .scripture, .size-sample { font-size: calc(1.3rem * var(--z)); } }
 @media (min-width: 1000px) { .qz-q h1 { font-size: calc(1.7rem * var(--zs)); } }
 /* 첫 화면과 메뉴의 영상 단추 */
-.cta-row { display: flex; flex-wrap: wrap; gap: 0.7rem; } .cta-row .btn { flex: 1 1 auto; } .cta-row .btn.primary { flex-grow: 2; }
+.hero-play { align-self: flex-start; margin-top: 0.7rem; border-color: transparent; background: var(--stamp); color: var(--stamp-t); } .hero-play .ic { color: var(--btn); }
+@media (max-width: 739px) { .wide-only { display: none; } }
 
 /* ---------- 떠 있는 재생창 ---------- */
 .float-player { position: fixed; z-index: 60; display: flex; flex-direction: column; overflow: hidden; border-radius: 18px; border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); box-shadow: 0 16px 44px -14px rgba(40, 40, 0, 0.5); font-size: 15px; }

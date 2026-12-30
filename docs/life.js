@@ -49,7 +49,7 @@ function lifeMedia(date) {
   return h(
     'div',
     { class: 'media-rows' },
-    v ? row('play', '생명의 삶 영상', [v.t, v.s, 'CGN'].filter(Boolean).join(', '), () => playLife(date)) : date >= localToday() ? h('div', { class: 'media-row is-wait' }, h('span', { class: 'media-ic' }, icon('clock')), h('span', { class: 'media-text' }, h('strong', { text: '생명의 삶 영상' }), h('span', { text: 'CGN에 올라오면 여기에 나타나요' }))) : null,
+    v ? null : date >= localToday() ? h('div', { class: 'media-row is-wait' }, h('span', { class: 'media-ic' }, icon('clock')), h('span', { class: 'media-text' }, h('strong', { text: '생명의 삶 영상' }), h('span', { text: 'CGN에 올라오면 여기에 나타나요' }))) : null,
     lifeSegs(date).length ? row('book', '성경 장 전체 영상', `${lifeChapterRefs(date)}, 공동체성경읽기`, () => playLifeChapters(date)) : null,
   );
 }
@@ -159,6 +159,7 @@ function renderLifeDay(date, guide) {
             h('p', { class: 'hero-date', text: `${dateLabel(date)}${date === localToday() ? '' : date > localToday() ? ', 미리 보기' : ', 지난 묵상'}` }),
             h('h1', { class: 'hero-ref' }, h('span', { text: lifeRef(date).replace(/\s*\d+:.*$/, '') }), h('span', { text: (/\d+:.*$/.exec(lifeRef(date)) || [''])[0] })),
             guide ? h('p', { class: 'hero-title', text: guide.t }) : null,
+            lifeVideo(date) ? h('button', { type: 'button', class: 'btn big hero-play', onclick: () => playLife(date) }, icon('play'), '생명의 삶 영상 보기') : null,
             weekStrip(date, 'l', (d) => !!L.plan.days[d], (d) => (L.days.has(d) ? 'ok' : '')),
           ),
         ),
@@ -166,7 +167,7 @@ function renderLifeDay(date, guide) {
           'section',
           { class: 'day-side' },
           h('ol', { class: 'steps' }, steps.map((s, i) => h('li', {}, h(s.off ? 'div' : 'a', { class: `step${s.on ? ' on' : ''}${next === s ? ' next' : ''}${s.off ? ' off' : ''}`, href: s.off ? false : `#/l/${date}/${s.key}` }, h('span', { class: 'step-n' }, s.on ? icon('tick') : String(i + 1)), h('span', { class: 'step-text' }, h('strong', { text: s.title }), h('span', { text: s.sub })), s.off ? null : icon('next'))))),
-          h('div', { class: 'cta-row' }, h('a', { class: 'btn primary big', href: `#/l/${date}/${next ? next.key : 'read'}`, text: cta }), lifeVideo(date) ? h('button', { type: 'button', class: 'btn big', onclick: () => playLife(date) }, icon('play'), '오늘 영상 보기') : null),
+          h('a', { class: 'btn primary big wide', href: `#/l/${date}/${next ? next.key : 'read'}`, text: cta }),
           lifeMedia(date),
           auth.user ? null : h('p', { class: 'meta hint' }, '형광펜과 밑줄은 이 기기에 바로 남아요. 노트와 체크, 다른 기기에서 이어 보기는 ', h('button', { type: 'button', class: 'link', onclick: openAccountSheet }, '로그인'), '하면 돼요.'),
         ),
@@ -214,7 +215,7 @@ function renderLifeRead(date, guide) {
           'div',
           { class: 'rd-main' },
           h('div', { class: 'rd-bar' }, h('strong', { class: 'rd-ref', text: lifeRef(date) }), sizer()),
-          h('div', { class: 'rd-sub' }, vers, lifeVideo(date) ? h('button', { type: 'button', class: 'mini-btn', onclick: () => playLifeChapters(date) }, icon('play'), '장 전체') : null, side.opener, view.listButton),
+          h('div', { class: 'rd-sub' }, vers, lifeVideo(date) ? h('button', { type: 'button', class: 'mini-btn wide-only', onclick: () => playLifeChapters(date) }, icon('play'), '장 전체') : null, side.opener, view.listButton),
           view.el,
           h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (lifeVideo(date) ? playLife(date) : playLifeChapters(date)) }, icon('play'), lifeVideo(date) ? '영상 보기' : '장 전체 영상'), guide ? bigNext('묵상 도우미', () => lifeGo(date, 'help')) : bigNext('묵상 메뉴로', () => leaveFlow(`#/l/${date}`))),
         ),

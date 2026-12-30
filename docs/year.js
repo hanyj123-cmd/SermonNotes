@@ -420,6 +420,7 @@ function renderDay(date, guide) {
       h('p', { class: 'hero-date', text: `${dateLabel(date)}${date === localToday() ? '' : date > localToday() ? ', 미리 보기' : ', 지난 말씀'}` }),
       h('h1', { class: 'hero-ref' }, yearRefs(date).map((r) => h('span', { text: r }))),
       guide ? h('p', { class: 'hero-title', text: guide.t }) : null,
+      h('button', { type: 'button', class: 'btn big hero-play', onclick: () => playChapters(date, firstUnread(date)) }, icon('play'), '말씀 영상 보기'),
       weekRow(date),
     ),
   );
@@ -441,7 +442,7 @@ function renderDay(date, guide) {
         !yearPreview() || localToday() >= yearOpenAt() ? null : h('p', { class: 'notice', text: `관리자 미리 보기예요. 다른 분들께는 ${dateLabel(yearOpenAt())}에 열려요.` }),
         missed.length ? h('a', { class: 'notice soft', href: '#/y/cal' }, h('strong', { text: '밀려도 괜찮아요' }), h('span', { text: `오늘 것부터 읽고, 지난 ${missed.length}일은 천천히 채워요` })) : null,
         list,
-        h('div', { class: 'cta-row' }, h('a', { class: 'btn primary big', href: `#/y/${date}/${cta[1]}`, text: cta[0] }), h('button', { type: 'button', class: 'btn big', onclick: () => playChapters(date, firstUnread(date)) }, icon('play'), '말씀 영상 보기')),
+        h('a', { class: 'btn primary big wide', href: `#/y/${date}/${cta[1]}`, text: cta[0] }),
         auth.user ? null : h('p', { class: 'meta hint' }, '읽고 듣고 퀴즈를 푸는 건 바로 할 수 있어요. 도장과 노트는 ', h('button', { type: 'button', class: 'link', onclick: openAccountSheet }, '로그인'), '하면 남아요.'),
         newBooks.map(bookIntro),
         mediaRows(date),
