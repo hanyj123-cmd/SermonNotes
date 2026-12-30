@@ -1,29 +1,21 @@
-// 말씀결 — Apps Script 웹앱
-//  1) 재생목록 관리 (관리 비밀번호)
-//  2) 구글 로그인 사용자별 개인 노트 (설교별 메모 · 묵상 답변 · 적용 체크)
+// 말씀결 — Apps Script 웹앱 (저장 서버)
+//  1) 구글 로그인 · 개인 노트 · 도장과 게임 기록   2) 성경일독 알림   3) 관리 화면 (관리 비밀번호)
 //
-// 이 코드는 Google Sheet의 [확장 프로그램 → Apps Script]에 붙여 넣습니다.
+// 이 코드는 Google Sheet의 [확장 프로그램 → Apps Script]에 통째로 붙여 넣고 [배포 → 배포 관리 → 새 버전]으로 올립니다.
 // 아래 값들은 코드에 쓰지 않고 [프로젝트 설정 → 스크립트 속성]에 저장합니다.
-//   ADMIN_PASSWORD    재생목록 관리 비밀번호
+//   ADMIN_PASSWORD    관리 비밀번호
 //   GOOGLE_CLIENT_ID  구글 로그인용 OAuth 클라이언트 ID  (…apps.googleusercontent.com)
-//   ALLOWED_EMAILS    노트를 쓸 수 있는 구글 계정 (쉼표로 구분). 비워 두면 로그인한 누구나 가능
-//   SESSION_SECRET    (자동 생성) 30일 로그인 유지용 서명 비밀키. 직접 만들 필요 없습니다.
-//   GITHUB_TOKEN      (선택) 앱에서 "지금 동기화"를 누를 때 쓰는 GitHub 토큰. 이 저장소의 Actions 읽기/쓰기 권한만 주세요.
-//   GITHUB_REPO       (선택) 예: hanyj123-cmd/SermonNotes
+//   ALLOWED_EMAILS    쓸 수 있는 구글 계정 (쉼표로 구분). 비워 두면 구글 계정이 있는 누구나 가능
+//   SESSION_SECRET    (자동 생성) 30일 로그인 유지용 서명 비밀키
+//   PUSH_PRIVATE      (자동 생성) 알림을 보낼 때 쓰는 서명 비밀키. 지우면 모두 알림을 다시 켜야 합니다.
+//   GITHUB_TOKEN      관리 화면의 "다시 만들기"와 날마다 자동 만들기에 쓰는 GitHub 토큰 (이 저장소의 Actions 읽기/쓰기만)
+//   GITHUB_REPO       예: hanyj123-cmd/SermonNotes
 //   GITHUB_REF        (선택) 실행할 브랜치. 비워 두면 main
-//   ANTHROPIC_API_KEY (선택) 앱의 "AI 문장 다듬기"에 쓰는 Claude API 키 (GitHub 의 ANTHROPIC_API_KEY 와 같은 키를 써도 됩니다)
-// Settings 탭(AI 모델)과 Sermons 탭(영상 선택 관리 · 사용자 영상)은 이 코드가 직접 읽고 씁니다. 별도 설정은 필요 없습니다.
 
-const SHEET_NAME = 'Playlists';
-const HEADERS = ['category', 'playlist_url', 'max_videos'];
-const LABELS = ['주일예배', '새벽기도', '수요예배', '청년부예배'];
-const DEFAULT_MAX = 30;
-const MAX_LIMIT = 100;
+const SERVER_VERSION = '2027.1';
 
 const NOTES_SHEET = 'Notes';
 const NOTE_HEADERS = ['user_sub', 'email', 'video_id', 'memo', 'answers_json', 'checks_json', 'updated_at', 'fields_json', 'marks_json'];
-const MAX_MARKS = 500; // 설교 한 편에 남길 수 있는 형광펜·밑줄·메모 조각 수
-const MARK_COLORS = ['yellow', 'green', 'pink', 'sky', 'orange', 'purple', 'red', 'blue'];
 const MAX_FIELDS = 80; // 모드별 개인 기록(묵상 답, 삶의 적용, 소그룹 메모 등) 칸 수
 const MAX_FIELD_LEN = 5000;
 const MAX_MEMO = 20000;
@@ -31,31 +23,15 @@ const MAX_ANSWER = 5000;
 const MAX_ITEMS = 20;
 const MAX_CELL = 49000; // 구글 시트 셀 하나의 한도는 50,000자
 
-// 여러 표기를 한국어 구분 이름으로 맞춥니다 (sync.mjs 와 같은 기준)
-const ALIASES = {
-  dawn: '새벽기도', 새벽: '새벽기도', 새벽기도: '새벽기도',
-  wednesday: '수요예배', wed: '수요예배', 수요: '수요예배', 수요예배: '수요예배',
-  sunday: '주일예배', sun: '주일예배', 주일: '주일예배', 주일예배: '주일예배',
-  youth: '청년부예배', 청년: '청년부예배', 청년부: '청년부예배', 청년부예배: '청년부예배',
-};
-
-function toLabel(raw) {
-  const key = String(raw || '').trim().toLowerCase().replace(/\s+/g, '');
-  return ALIASES[key] || String(raw || '').trim();
-}
-
 /* ---------- 웹 요청 진입점 ---------- */
 
-// GET ?action=list  → 재생목록 목록 (공개 정보라 비밀번호 없이 읽기 가능)
-function doGet(e) {
-  const action = (e && e.parameter && e.parameter.action) || 'list';
-  if (action === 'list') return json({ ok: true, playlists: readAll() });
-  return json({ ok: false, error: '알 수 없는 요청입니다.' });
+function doGet() {
+  return json({ ok: true, app: '말씀결', version: SERVER_VERSION });
 }
 
 // POST (text/plain, JSON 본문)
-//   notes_*  : 구글 로그인 토큰(id_token)으로 본인 확인 후 본인 노트만 읽고 씁니다.
-//   그 외    : 관리 비밀번호 확인 후 재생목록을 추가·수정·삭제합니다.
+//   notes_* · game_* : 로그인 토큰으로 본인 확인 후 본인 기록만 읽고 씁니다.
+//   그 외            : 관리 비밀번호 확인 후 관리 작업을 합니다.
 function doPost(e) {
   let body;
   try {
@@ -66,29 +42,21 @@ function doPost(e) {
   const action = String(body.action || '');
 
   if (action.indexOf('notes_') === 0) return json(handleNotes(action, body));
-  if (action.indexOf('user_video_') === 0) return json(handleUserVideos(action, body));
   if (action.indexOf('game_') === 0) return json(handleGame(action, body));
 
   if (!passwordOk(body.password)) {
     return json({ ok: false, error: '비밀번호가 맞지 않습니다.' });
   }
-  if (action === 'check') return json({ ok: true });
+  if (action === 'check') return json({ ok: true, version: SERVER_VERSION });
   if (action === 'sync_status') return json(guarded(syncStatus));
-  if (action === 'settings_get') return json(guarded(settingsGet));
   if (action === 'sync_run') return json(guarded(function () { return syncRun(body); }));
-  if (action === 'videos_list') return json(guarded(videosList));
-  if (action === 'daily_status') return json(guarded(dailyStatus));
-  if (action === 'proverbs_status') return json(guarded(proverbsStatus));
+  if (action === 'year_get') return json(guarded(yearGet));
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    if (action === 'add') return json(addRow(body));
-    if (action === 'update') return json(updateRow(body));
-    if (action === 'delete') return json(deleteRow(body));
-    if (action === 'settings_set') return json(settingsSet(body));
-    if (action === 'videos_mark') return json(videosMark(body));
-    if (action === 'sermon_edit') return json(sermonEdit(body));
+    if (action === 'year_set') return json(yearSet(body));
+    if (action === 'year_guide_save') return json(yearGuideSave(body));
     if (action === 'daily_dawn_set') return json(dailyDawnSet(body));
     return json({ ok: false, error: '알 수 없는 작업입니다.' });
   } catch (err) {
@@ -252,14 +220,12 @@ function handleNotes(action, body) {
     return authError(err);
   }
   try {
-    if (action === 'notes_polish') return aiPolish(user, body);
     if (action === 'notes_get') return notesGet(user, body);
-    if (action === 'notes_list') return notesList(user);
-    if (action === 'notes_marks_save') {
+    if (action.indexOf('notes_alarm_') === 0) {
       const lock = LockService.getScriptLock();
       lock.waitLock(20000);
       try {
-        return marksSave(user, body);
+        return handleAlarm(user, action, body);
       } finally {
         lock.releaseLock();
       }
@@ -409,138 +375,10 @@ function notesSave(user, body) {
   return { ok: true };
 }
 
-// 형광펜·밑줄·메모 (marks_json). 본인 것만, 설교 한 편 단위로 통째로 저장합니다.
-function cleanMarks(raw) {
-  const list = Array.isArray(raw) ? raw : [];
-  const out = [];
-  const idRe = /^[\w-]{1,48}$/;
-  for (let i = 0; i < list.length && out.length < MAX_MARKS; i++) {
-    const m = list[i] || {};
-    const s = Number(m.s);
-    const e = Number(m.e);
-    if (!idRe.test(String(m.id || '')) || !idRe.test(String(m.g || '')) || !/^[a-z0-9]{1,20}$/.test(String(m.k || ''))) continue;
-    if (!(s >= 0 && e > s && e <= 100000 && Math.floor(s) === s && Math.floor(e) === e)) continue;
-    if (m.st !== 'hl' && m.st !== 'ul') continue;
-    if (MARK_COLORS.indexOf(String(m.c)) < 0) continue;
-    out.push({
-      id: String(m.id), g: String(m.g), k: String(m.k), s: s, e: e,
-      q: String(m.q || '').slice(0, 400), st: m.st, c: String(m.c),
-      n: String(m.n || '').slice(0, 2000), at: String(m.at || '').slice(0, 30),
-    });
-  }
-  return out;
-}
-
-function marksSave(user, body) {
-  const videoId = checkVideoId(body.video_id);
-  const json = JSON.stringify(cleanMarks(body.marks));
-  if (json.length > MAX_CELL) throw new Error('이 설교에 남긴 표시·메모가 너무 많습니다. 몇 개를 지워 주세요.');
-  const sh = getNotesSheet();
-  const found = findNoteRow(sh, user.sub, videoId);
-  const stamp = new Date().toISOString();
-  if (found) {
-    sh.getRange(found, 7).setNumberFormat('@').setValues([[stamp]]);
-    sh.getRange(found, 9).setNumberFormat('@').setValues([[json]]);
-  } else {
-    const range = sh.getRange(sh.getLastRow() + 1, 1, 1, NOTE_HEADERS.length);
-    range.setNumberFormat('@');
-    range.setValues([[user.sub, user.email, videoId, '', '[]', '[]', stamp, '{}', json]]);
-  }
-  return { ok: true };
-}
-
-// 내 노트가 있는 영상 목록 (목록 화면의 "내 노트" 표시용)
-function notesList(user) {
-  const sh = getNotesSheet();
-  const last = sh.getLastRow();
-  if (last < 2) return { ok: true, items: [] };
-  const vals = sh.getRange(2, 1, last - 1, NOTE_HEADERS.length).getValues();
-  const items = [];
-  vals.forEach(function (r) {
-    if (String(r[0]) !== user.sub) return;
-    const hasMemo = String(r[3] || '').trim() !== '';
-    const hasAnswer = parseJsonArray(r[4]).some(function (x) { return x && String(x.a || '').trim() !== ''; });
-    const hasCheck = parseJsonArray(r[5]).some(function (x) { return x && x.done; });
-    const hasField = Object.keys(parseJsonObject(r[7])).length > 0;
-    const hasMark = parseJsonArray(r[8]).length > 0;
-    if (hasMemo || hasAnswer || hasCheck || hasField || hasMark) items.push({ video_id: String(r[2]), updated_at: String(r[6] || '') });
-  });
-  return { ok: true, items: items };
-}
-
-/* ---------- 재생목록 관리 ---------- */
-
-function getSheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(SHEET_NAME);
-  if (!sh) {
-    sh = ss.insertSheet(SHEET_NAME);
-    sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
-  }
-  return sh;
-}
-
-function readAll() {
-  const sh = getSheet();
-  const last = sh.getLastRow();
-  if (last < 2) return [];
-  const values = sh.getRange(2, 1, last - 1, HEADERS.length).getValues();
-  return values
-    .map(function (r, i) {
-      return {
-        row: i + 2,
-        category: toLabel(r[0]),
-        playlist_url: String(r[1] || '').trim(),
-        max_videos: Number(r[2]) > 0 ? Number(r[2]) : DEFAULT_MAX,
-      };
-    })
-    .filter(function (p) { return p.playlist_url || p.category; });
-}
-
-function validate(body) {
-  const category = toLabel(body.category);
-  const url = String(body.playlist_url || '').trim();
-  let max = parseInt(body.max_videos, 10);
-  if (LABELS.indexOf(category) < 0) return { error: '구분은 주일예배 / 새벽기도 / 수요예배 / 청년부예배 중 하나여야 합니다.' };
-  if (!/[?&]list=[\w-]+/.test(url) && !/^(PL|UU|OL|FL|LL)[\w-]{10,}$/.test(url)) {
-    return { error: '재생목록 주소에 list= 가 없습니다. 재생목록 페이지의 주소를 넣어 주세요.' };
-  }
-  if (!(max > 0)) max = DEFAULT_MAX;
-  max = Math.min(max, MAX_LIMIT);
-  return { category: category, url: url, max: max };
-}
-
-function addRow(body) {
-  const v = validate(body);
-  if (v.error) return { ok: false, error: v.error };
-  getSheet().appendRow([v.category, v.url, v.max]);
-  return { ok: true };
-}
-
-function updateRow(body) {
-  const sh = getSheet();
-  const row = Number(body.row);
-  if (!(row >= 2 && row <= sh.getLastRow())) return { ok: false, error: '수정할 행을 찾지 못했습니다. 새로고침 후 다시 해 주세요.' };
-  const v = validate(body);
-  if (v.error) return { ok: false, error: v.error };
-  sh.getRange(row, 1, 1, HEADERS.length).setValues([[v.category, v.url, v.max]]);
-  return { ok: true };
-}
-
-function deleteRow(body) {
-  const sh = getSheet();
-  const row = Number(body.row);
-  if (!(row >= 2 && row <= sh.getLastRow())) return { ok: false, error: '삭제할 행을 찾지 못했습니다. 새로고침 후 다시 해 주세요.' };
-  sh.deleteRow(row);
-  return { ok: true };
-}
 
 /* ---------- 지금 동기화 (GitHub Actions 실행) ---------- */
 
 const GH_WORKFLOW = 'sync.yml';
-const SYNC_MIN = 1;
-const SYNC_MAX = 30;
-const SYNC_DEFAULT = 5;
 
 function guarded(fn) {
   try {
@@ -612,122 +450,43 @@ function syncStatus() {
   return { ok: true, run: latestRun() };
 }
 
-const SYNC_CATEGORIES = ['sunday', 'dawn', 'wednesday', 'youth', 'all', 'user', 'none', 'daily', 'proverbs', 'dawn_video'];
 
-// 허용된 구분만 골라 쉼표로 잇습니다 (비어 있으면 '' = 청년부를 뺀 기본 구분)
-function cleanCategories(raw) {
-  const list = Array.isArray(raw) ? raw : String(raw || '').split(/[\s,]+/);
-  const out = [];
-  list.forEach(function (x) {
-    const k = String(x || '').trim().toLowerCase();
-    if (SYNC_CATEGORIES.indexOf(k) >= 0 && out.indexOf(k) < 0) out.push(k);
-  });
-  return out.join(',');
+// GitHub Actions(sync.yml)에 실행을 요청합니다. categories: daily(설명·퀴즈 만들기) · dawn_video(새벽설교) · none(시트 내용을 사이트에 반영만)
+function dispatchSync(categories, extra) {
+  const inputs = Object.assign({ categories: categories }, extra || {});
+  ghRequest('post', '/actions/workflows/' + GH_WORKFLOW + '/dispatches', { ref: prop('GITHUB_REF') || 'main', inputs: inputs });
 }
-
-// 실행을 요청합니다. 반환: true = GitHub 의 sync.yml 이 옛 버전이라 새 입력(export_only · daily_dates 등)을 빼고 일반 실행으로 요청했음
-function dispatchSync(maxNew, categories, exportOnly, extra) {
-  const inputs = { max_new: String(maxNew) };
-  if (categories) inputs.categories = categories;
-  const url = '/actions/workflows/' + GH_WORKFLOW + '/dispatches';
-  const ref = prop('GITHUB_REF') || 'main';
-  if (exportOnly) inputs.export_only = 'true'; // 새로 정리하지 않고 시트 내용을 사이트에 반영만 합니다
-  Object.keys(extra || {}).forEach(function (k) { inputs[k] = extra[k]; });
-  // GitHub 에 올라간 sync.yml 에 새 입력이 아직 없으면 422 "Unexpected inputs" 로 거절됩니다.
-  // 그때는 거절된 입력만 빼고 다시 요청합니다 (최대 3번). 반환: true = 옛 sync.yml 이라 일부 입력을 뺐음
-  const NEWER = ['export_only', 'daily_dates', 'daily_force', 'daily_modes', 'proverbs', 'sermon_modes'];
-  let dropped = false;
-  for (let tries = 0; ; tries++) {
-    try {
-      ghRequest('post', url, { ref: ref, inputs: inputs });
-      return dropped;
-    } catch (err) {
-      const msg = String(err && err.message);
-      const bad = NEWER.filter(function (k) { return inputs[k] !== undefined && msg.indexOf(k) >= 0; });
-      if (!bad.length || tries >= 3) throw err;
-      bad.forEach(function (k) { delete inputs[k]; });
-      if (bad.indexOf('daily_force') >= 0) delete inputs.daily_modes; // 부분 다시 만들기는 daily_force 가 있어야 의미가 있습니다
-      dropped = true;
-    }
+function tryDispatch(categories, extra) {
+  try {
+    dispatchSync(categories, extra);
+    return true;
+  } catch (err) {
+    return false;
   }
 }
 
-// 오늘의 말씀 "지금 동기화": 토론토 기준 과거 5일 ~ 미래 2일 (8일치)
-const DAILY_MANUAL_PAST = 5;
-const DAILY_MANUAL_FUTURE = 2;
-function dailyManualDates(now) {
-  const base = now || new Date();
-  const out = [];
-  for (let k = -DAILY_MANUAL_PAST; k <= DAILY_MANUAL_FUTURE; k++) {
-    const d = Utilities.formatDate(new Date(base.getTime() + k * 86400000), 'America/Toronto', 'yyyy-MM-dd');
-    if (out.indexOf(d) < 0) out.push(d);
-  }
-  return out;
-}
-
+// body: { dates: ['2027-01-06', …], force } — 비우면 오늘부터 한 주 가운데 빠진 날만
 function syncRun(body) {
-  let n = parseInt(body.max_new, 10);
-  if (isNaN(n)) n = SYNC_DEFAULT;
-  n = Math.min(SYNC_MAX, Math.max(SYNC_MIN, n));
-  if (latestRun().state === 'running') {
-    return { ok: false, error: '이미 실행 중입니다. 끝난 뒤에 다시 눌러 주세요.' };
+  if (latestRun().state === 'running') return { ok: false, error: '이미 만드는 중입니다. 끝난 뒤에 다시 눌러 주세요.' };
+  if (body.dawn === true) {
+    dispatchSync('dawn_video', { daily_force: 'true' });
+    return { ok: true };
   }
-  if (body.dawn === true || body.dawn === 'true') {
-    // 새벽기도 영상 "수동 업데이트 실행": 재생목록을 바로 다시 읽어 최근 7일을 연결 (직접 넣은 영상은 그대로)
-    const oldDawn = dispatchSync(1, 'dawn_video', false, { daily_force: 'true' });
-    return { ok: true, dawn: true, workflow_old: oldDawn };
-  }
-  if (body.proverbs !== undefined && body.proverbs !== null && body.proverbs !== '') {
-    // 잠언 묵상: 고른 장(최대 12장) 또는 'missing'(빠진 장 6개까지). force 면 다시 만들기(modes 로 부분만)
-    const raw = Array.isArray(body.proverbs) ? body.proverbs.join(',') : String(body.proverbs);
-    const chs = raw.split(/[\s,]+/).map(Number).filter(function (n, i, a) { return n >= 1 && n <= 31 && a.indexOf(n) === i; }).slice(0, 12);
-    const which = /missing/i.test(raw) || !chs.length ? 'missing' : chs.join(',');
-    const pforce = body.force === true || body.force === 'true';
-    const pmodes = (Array.isArray(body.modes) ? body.modes : String(body.modes || '').split(/[\s,]+/))
-      .filter(function (m, i, a) { return ['word', 'qt', 'study', 'group', 'quiz'].indexOf(m) >= 0 && a.indexOf(m) === i; });
-    const pextra = { proverbs: which };
-    if (pforce) pextra.daily_force = 'true';
-    if (pforce && pmodes.length) pextra.daily_modes = pmodes.join(',');
-    const pold = dispatchSync(1, 'proverbs', false, pextra);
-    return { ok: true, proverbs: which, force: pforce, modes: pforce ? pmodes : [], workflow_old: pold };
-  }
-  if (body.daily === true || body.daily === 'true') {
-    // 날짜를 고르면(관리 화면의 날짜별 "다시 만들기") 그 날짜만, 아니면 과거 5일 ~ 미래 2일
-    const picked = (Array.isArray(body.dates) ? body.dates : String(body.dates || '').split(/[\s,]+/))
-      .map(function (d) { return String(d || '').trim(); })
-      .filter(function (d, i, a) { return /^\d{4}-\d{2}-\d{2}$/.test(d) && a.indexOf(d) === i; })
-      .slice(0, 14);
-    const dates = picked.length ? picked : dailyManualDates();
-    const force = body.daily_force === true || body.daily_force === 'true';
-    const modes = (Array.isArray(body.modes) ? body.modes : String(body.modes || '').split(/[\s,]+/))
-      .filter(function (m, i, a) { return ['qt', 'study', 'group', 'quiz', 'videos'].indexOf(m) >= 0 && a.indexOf(m) === i; });
-    const extra = { daily_dates: dates.join(',') };
-    if (force) extra.daily_force = 'true';
-    if (force && modes.length) extra.daily_modes = modes.join(',');
-    const old = dispatchSync(1, 'daily', false, extra);
-    return { ok: true, daily: true, dates: dates, force: force, modes: force ? modes : [], workflow_old: old };
-  }
-  const categories = cleanCategories(body.categories);
-  const exportOnly = body.export_only === true || body.export_only === 'true';
-  // 설교·사용자 영상 "다시 정리"에서 고른 부분만 새로 만들기 (review · qt · study · group, 비우면 전부)
-  const smodes = (Array.isArray(body.sermon_modes) ? body.sermon_modes : String(body.sermon_modes || '').split(/[\s,]+/))
-    .filter(function (m, i, a) { return ['review', 'qt', 'study', 'group'].indexOf(m) >= 0 && a.indexOf(m) === i; });
-  const sextra = smodes.length ? { sermon_modes: smodes.join(',') } : null;
-  const oldWorkflow = dispatchSync(n, categories, exportOnly, sextra);
-  return { ok: true, max_new: n, categories: categories, export_only: exportOnly && !oldWorkflow, sermon_modes: smodes, workflow_old: oldWorkflow };
+  const dates = (Array.isArray(body.dates) ? body.dates : [])
+    .map(function (d) { return String(d || '').trim(); })
+    .filter(function (d, i, a) { return /^\d{4}-\d{2}-\d{2}$/.test(d) && a.indexOf(d) === i; })
+    .slice(0, 14);
+  const extra = {};
+  if (dates.length) extra.daily_dates = dates.join(',');
+  if (dates.length && (body.force === true || body.daily_force === true)) extra.daily_force = 'true';
+  dispatchSync('daily', extra);
+  return { ok: true, dates: dates };
 }
 
-/* ---------- 설정 (AI 모델 · 생각 깊이) — Settings 탭 ---------- */
+/* ---------- 설정 — Settings 탭 ---------- */
 
 const SETTINGS_SHEET = 'Settings';
 const SETTINGS_HEADERS = ['key', 'value'];
-const MODEL_PATTERN = /^(claude-[\w.-]{3,60}|gemini-[\w.-]{2,60})$/; // Claude(claude-…) 또는 Gemini(gemini-…) 모델
-const AI_DEFAULT_MODEL = 'claude-sonnet-5-5';
-const AI_EFFORTS = ['low', 'medium', 'high'];
-// 모델을 따로 고를 수 있는 메뉴 (scripts/lib/ai-router.mjs 의 AI_MENUS 와 같은 키). 비어 있으면 기본 모델을 따릅니다.
-const AI_MENU_KEYS = ['sunday', 'wednesday', 'dawn', 'youth', 'user', 'daily', 'proverbs', 'polish'];
-const isGeminiName = function (m) { return /^gemini-/.test(String(m || '')); };
-
 function getSettingsSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(SETTINGS_SHEET);
@@ -765,55 +524,6 @@ function writeSetting(key, value) {
 }
 
 const DAWN_DEFAULT_PLAYLIST = 'https://youtube.com/playlist?list=PLexqr1dnrjPzF_IXx_pR1YRKUx13rX7CT&si=sZADQZD6sK25peYz';
-function settingsGet() {
-  const m = readSettingsMap();
-  const menus = {};
-  AI_MENU_KEYS.forEach(function (k) {
-    menus[k] = { model: MODEL_PATTERN.test(m['ai_model_' + k] || '') ? m['ai_model_' + k] : '', effort: AI_EFFORTS.indexOf(m['ai_effort_' + k]) >= 0 ? m['ai_effort_' + k] : '' };
-  });
-  return { ok: true, settings: { ai_model: MODEL_PATTERN.test(m.ai_model || '') ? m.ai_model : '', ai_model_default: AI_DEFAULT_MODEL, ai_effort: AI_EFFORTS.indexOf(m.ai_effort) >= 0 ? m.ai_effort : '', ai_menus: menus, dawn_playlist: m.dawn_playlist || DAWN_DEFAULT_PLAYLIST, dawn_playlist_default: DAWN_DEFAULT_PLAYLIST } };
-}
-
-function settingsSet(body) {
-  if (body.ai_model !== undefined) {
-    const model = String(body.ai_model || '').trim();
-    if (model && !MODEL_PATTERN.test(model)) return { ok: false, error: '모델 이름이 올바르지 않습니다. 예: claude-sonnet-5-5 또는 gemini-3.8-flash' };
-    writeSetting('ai_model', model);
-  }
-  if (body.menus !== undefined && body.menus !== null) {
-    // 메뉴마다 다른 모델 · 생각 깊이 (비우면 기본을 따름). 메뉴 항목은 먼저 전부 확인한 뒤 저장해서, 하나라도 잘못되면 메뉴 설정은 하나도 바꾸지 않습니다.
-    const menus = typeof body.menus === 'object' ? body.menus : {};
-    const writes = [];
-    for (let i = 0; i < AI_MENU_KEYS.length; i++) {
-      const k = AI_MENU_KEYS[i];
-      const v = menus[k];
-      if (!v || typeof v !== 'object') continue;
-      if (v.model !== undefined) {
-        const mm = String(v.model || '').trim();
-        if (mm && !MODEL_PATTERN.test(mm)) return { ok: false, error: '모델 이름이 올바르지 않습니다 (' + k + '). 예: claude-sonnet-5-5 또는 gemini-3.8-flash' };
-        writes.push(['ai_model_' + k, mm]);
-      }
-      if (v.effort !== undefined) {
-        const ee = String(v.effort || '').trim().toLowerCase();
-        if (ee && AI_EFFORTS.indexOf(ee) < 0) return { ok: false, error: '생각 깊이는 low · medium · high 중 하나입니다 (' + k + ').' };
-        writes.push(['ai_effort_' + k, ee]);
-      }
-    }
-    writes.forEach(function (w) { writeSetting(w[0], w[1]); });
-  }
-  if (body.ai_effort !== undefined) {
-    const effort = String(body.ai_effort || '').trim().toLowerCase();
-    if (effort && AI_EFFORTS.indexOf(effort) < 0) return { ok: false, error: '생각 깊이는 low · medium · high 중 하나입니다.' };
-    writeSetting('ai_effort', effort);
-  }
-  if (body.dawn_playlist !== undefined) {
-    // 새벽기도 영상 재생목록: 주소 또는 재생목록 ID (비우면 기본 재생목록)
-    const raw = String(body.dawn_playlist || '').trim();
-    if (raw && !playlistIdOf(raw)) return { ok: false, error: '재생목록 주소가 올바르지 않습니다. 예: https://youtube.com/playlist?list=PL…' };
-    writeSetting('dawn_playlist', raw);
-  }
-  return { ok: true };
-}
 function playlistIdOf(s) {
   const t = String(s || '').trim();
   if (/^(PL|UU|OL|FL)[\w-]{10,}$/.test(t)) return t;
@@ -822,153 +532,10 @@ function playlistIdOf(s) {
 }
 
 
-
-/* ---------- 영상 선택 관리 — Sermons 탭 ---------- */
-
-const SERMONS_SHEET = 'Sermons';
-// Sermons 탭 열 번호 (scripts/lib/sheets.mjs 의 SERMON_HEADERS 와 같은 순서)
-const COL = { video_id: 1, category: 2, title: 3, published_at: 4, url: 5, status: 6, transcript_manual: 7, result_json: 8, updated_at: 9, note: 10, preacher: 11, scripture: 12, mode_qt: 13, mode_study: 14, mode_group: 15, bible_json: 16, owner: 17, title_override: 18, preacher_override: 19, scripture_override: 20, date_override: 21 };
-const MARKABLE = { redo: '앱에서 다시 정리를 요청했습니다', skip: '자동 정리에서 제외했습니다', pending: '', listed: '' };
-
-function getSermonsSheet() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SERMONS_SHEET);
-  if (!sh) throw new Error('Sermons 탭이 아직 없습니다. 먼저 "지금 동기화"를 한 번 실행하세요.');
-  return sh;
-}
-
-// 큰 열(result_json, transcript_manual)은 읽지 않고, 목록에 필요한 열만 읽습니다.
-function videosList() {
-  const sh = getSermonsSheet();
-  const last = sh.getLastRow();
-  if (last < 2) return { ok: true, videos: [] };
-  const n = last - 1;
-  const a = sh.getRange(2, COL.video_id, n, COL.status).getValues();
-  const b = sh.getRange(2, COL.updated_at, n, 2).getValues();
-  const c = sh.getLastColumn() >= COL.scripture ? sh.getRange(2, COL.preacher, n, 2).getValues() : [];
-  const videos = [];
-  for (let i = 0; i < n; i++) {
-    const id = String(a[i][0] || '').trim();
-    if (!id) continue;
-    videos.push({
-      video_id: id,
-      category: String(a[i][1] || ''),
-      title: String(a[i][2] || ''),
-      published_at: String(a[i][3] || '').slice(0, 10),
-      status: String(a[i][5] || ''),
-      updated_at: String(b[i][0] || ''),
-      note: String(b[i][1] || '').slice(0, 160),
-      preacher: String((c[i] && c[i][0]) || ''),
-      scripture: String((c[i] && c[i][1]) || ''),
-    });
-  }
-  videos.sort(function (x, y) { return String(y.published_at).localeCompare(String(x.published_at)); });
-  return { ok: true, videos: videos };
-}
-
-function videosMark(body) {
-  const status = String(body.status || '');
-  if (!Object.prototype.hasOwnProperty.call(MARKABLE, status)) return { ok: false, error: '바꿀 수 없는 상태입니다.' };
-  const ids = (Array.isArray(body.ids) ? body.ids : []).map(function (x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 200);
-  if (!ids.length) return { ok: false, error: '선택한 영상이 없습니다.' };
-  const want = {};
-  ids.forEach(function (id) { want[id] = true; });
-  const sh = getSermonsSheet();
-  const last = sh.getLastRow();
-  if (last < 2) return { ok: true, changed: 0 };
-  const idCol = sh.getRange(2, COL.video_id, last - 1, 1).getValues();
-  const stamp = new Date().toISOString();
-  let changed = 0;
-  for (let i = 0; i < idCol.length; i++) {
-    const id = String(idCol[i][0] || '').trim();
-    if (!want[id]) continue;
-    const row = i + 2;
-    sh.getRange(row, COL.status).setNumberFormat('@').setValues([[status]]);
-    sh.getRange(row, COL.updated_at, 1, 2).setNumberFormat('@').setValues([[stamp, MARKABLE[status]]]);
-    changed++;
-  }
-  return { ok: true, changed: changed };
-}
-
-// 설교 제목·설교자·성경 본문·날짜 직접 고치기. 영상 제목(title)이나 AI 결과는 건드리지 않고 별도 "수정값" 칸에만 씁니다.
-// 그래서 나중에 AI로 다시 정리해도 고친 값이 그대로 남습니다. 빈 값을 보내면 수정값을 지우고 자동 값으로 돌아갑니다.
-// body.title / body.preacher / body.scripture / body.date 중 보낸 것만 바뀝니다 (보내지 않은 칸은 그대로).
-const EDIT_TITLE_MAX = 120;
-const EDIT_PREACHER_MAX = 60;
-const EDIT_SCRIPTURE_MAX = 80;
+/* ---------- 작은 도구 ---------- */
 
 function cleanEditText(raw, max) {
   return String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-}
-
-function sermonEdit(body) {
-  const id = checkVideoId(String(body.video_id || '').trim());
-  const has = function (k) { return Object.prototype.hasOwnProperty.call(body, k); };
-  if (!has('title') && !has('preacher') && !has('scripture') && !has('date')) return { ok: false, error: '바꿀 내용이 없습니다.' };
-  let date = '';
-  if (has('date')) {
-    date = cleanEditText(body.date, 10);
-    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: '날짜는 2026-10-08 처럼 입력해 주세요.' };
-    if (date) {
-      const t = new Date(date + 'T00:00:00Z');
-      if (isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== date) return { ok: false, error: '없는 날짜입니다. 다시 확인해 주세요.' };
-    }
-  }
-  const sh = getSermonsSheet();
-  if (sh.getLastColumn() < COL.date_override) {
-    const have = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0];
-    const same = have.every(function (h, i) { return !h || h === SERMON_SHEET_HEADERS[i]; });
-    if (!same) return { ok: false, error: 'Sermons 탭의 열 이름이 예상과 달라 저장하지 못했습니다. "지금 동기화"를 한 번 실행한 뒤 다시 시도하세요.' };
-    sh.getRange(1, 1, 1, SERMON_SHEET_HEADERS.length).setValues([SERMON_SHEET_HEADERS]);
-  }
-  const last = sh.getLastRow();
-  if (last < 2) return { ok: false, error: '시트에 설교가 없습니다.' };
-  const ids = sh.getRange(2, COL.video_id, last - 1, 1).getValues();
-  let row = 0;
-  for (let i = 0; i < ids.length; i++) {
-    if (String(ids[i][0] || '').trim() === id) { row = i + 2; break; }
-  }
-  if (!row) return { ok: false, error: '시트에서 이 설교를 찾지 못했습니다.' };
-  const saved = {};
-  if (has('title')) {
-    saved.title = cleanEditText(body.title, EDIT_TITLE_MAX);
-    sh.getRange(row, COL.title_override).setNumberFormat('@').setValues([[saved.title]]);
-  }
-  if (has('preacher')) {
-    saved.preacher = cleanEditText(body.preacher, EDIT_PREACHER_MAX);
-    sh.getRange(row, COL.preacher_override).setNumberFormat('@').setValues([[saved.preacher]]);
-  }
-  if (has('scripture')) {
-    saved.scripture = cleanEditText(body.scripture, EDIT_SCRIPTURE_MAX);
-    sh.getRange(row, COL.scripture_override).setNumberFormat('@').setValues([[saved.scripture]]);
-  }
-  if (has('date')) {
-    saved.date = date;
-    sh.getRange(row, COL.date_override).setNumberFormat('@').setValues([[date]]);
-  }
-  return { ok: true, saved: saved };
-}
-
-/* ---------- 사용자 영상 — 구글 로그인한 가족이 직접 유튜브 링크를 넣는 영상 ---------- */
-// 교회 재생목록과 별개로, Sermons 탭에 category = user 인 행으로 들어갑니다. 정리 방식은 같습니다.
-
-const SERMON_SHEET_HEADERS = [
-  'video_id', 'category', 'title', 'published_at', 'url', 'status', 'transcript_manual', 'result_json', 'updated_at', 'note',
-  'preacher', 'scripture', 'mode_qt', 'mode_study', 'mode_group', 'bible_json', 'owner', 'title_override', 'preacher_override', 'scripture_override', 'date_override',
-];
-const USER_MAX_PENDING = 10;
-
-function ensureSermonsSheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(SERMONS_SHEET);
-  if (!sh) {
-    sh = ss.insertSheet(SERMONS_SHEET);
-    sh.getRange(1, 1, 1, SERMON_SHEET_HEADERS.length).setValues([SERMON_SHEET_HEADERS]);
-  } else if (sh.getLastColumn() < SERMON_SHEET_HEADERS.length) {
-    const have = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0];
-    const same = have.every(function (h, i) { return !h || h === SERMON_SHEET_HEADERS[i]; });
-    if (same) sh.getRange(1, 1, 1, SERMON_SHEET_HEADERS.length).setValues([SERMON_SHEET_HEADERS]);
-  }
-  return sh;
 }
 
 // 유튜브 주소(watch?v= · youtu.be · shorts · live · embed) 또는 11자리 영상 ID → 영상 ID, 아니면 ''
@@ -996,159 +563,9 @@ function youtubeTitle(videoId) {
   }
 }
 
-// 사용자 영상 행 찾기: { row, values } — owner/status 등은 열 단위로 읽어 큰 열을 피합니다
-function readUserRows(sh) {
-  const last = sh.getLastRow();
-  if (last < 2) return [];
-  const n = last - 1;
-  const a = sh.getRange(2, COL.video_id, n, COL.status).getValues();
-  const b = sh.getRange(2, COL.updated_at, n, 4).getValues(); // updated_at, note, preacher, scripture
-  const o = sh.getLastColumn() >= COL.owner ? sh.getRange(2, COL.owner, n, 1).getValues() : [];
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const id = String(a[i][0] || '').trim();
-    if (!id) continue;
-    out.push({
-      row: i + 2,
-      video_id: id,
-      category: String(a[i][1] || ''),
-      title: String(a[i][2] || ''),
-      published_at: String(a[i][3] || '').slice(0, 10),
-      status: String(a[i][5] || ''),
-      updated_at: String(b[i][0] || ''),
-      note: String(b[i][1] || '').slice(0, 200),
-      preacher: String(b[i][2] || ''),
-      scripture: String(b[i][3] || ''),
-      owner: String((o[i] && o[i][0]) || '').toLowerCase(),
-    });
-  }
-  return out;
-}
-
-function handleUserVideos(action, body) {
-  let user;
-  try {
-    user = body.session ? verifySession(body.session) : verifyIdToken(body.id_token);
-  } catch (err) {
-    return authError(err);
-  }
-  try {
-    const lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try {
-      if (action === 'user_video_add') return userVideoAdd(user, body);
-      if (action === 'user_video_mine') return userVideoMine(user);
-      if (action === 'user_video_redo') return userVideoChange(user, body, 'redo');
-      if (action === 'user_video_remove') return userVideoChange(user, body, 'skip');
-    } finally {
-      lock.releaseLock();
-    }
-    return { ok: false, error: '알 수 없는 작업입니다.' };
-  } catch (err) {
-    return { ok: false, error: String(err && err.message ? err.message : err) };
-  }
-}
-
-function dispatchUserRun() {
-  try {
-    dispatchSync(5, 'user');
-    return { dispatched: true };
-  } catch (err) {
-    return { dispatched: false, dispatch_error: String(err && err.message ? err.message : err) };
-  }
-}
-
-function userVideoAdd(user, body) {
-  const id = parseVideoId(body.url);
-  if (!id) return { ok: false, error: '유튜브 영상 주소를 확인해 주세요. (예: https://www.youtube.com/watch?v=… 또는 https://youtu.be/…)' };
-
-  let title = String(body.title || '').trim().slice(0, 200);
-  const scripture = String(body.scripture || '').trim().slice(0, 60);
-  const preacher = String(body.preacher || '').trim().slice(0, 40);
-  let date = String(body.date || '').trim();
-  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: '날짜는 2026-10-08 처럼 입력해 주세요.' };
-  // 날짜를 안 적으면 비워 두고, 동기화가 제목의 날짜 → 유튜브 게시일 순서로 채웁니다
-
-  const sh = ensureSermonsSheet();
-  const rows = readUserRows(sh);
-  const email = String(user.email || '').toLowerCase();
-
-  const existing = rows.filter(function (r) { return r.video_id === id; })[0];
-  if (existing) {
-    if (existing.status === 'pending' || existing.status === 'redo') {
-      return { ok: false, exists: true, error: '이미 정리 대기 중인 영상입니다. 잠시 후 [사용자 영상]에서 확인해 주세요.' };
-    }
-    if (existing.status === 'done' && existing.category !== 'user') {
-      return { ok: false, exists: true, error: '이 영상은 이미 [토론토영락교회 설교]에 정리되어 있습니다.' };
-    }
-    if (existing.status === 'done') {
-      return { ok: false, exists: true, error: '이미 정리된 영상입니다. [사용자 영상]에서 찾아 보세요.' };
-    }
-  }
-
-  const pending = rows.filter(function (r) { return r.owner === email && (r.status === 'pending' || r.status === 'redo'); }).length;
-  if (pending >= USER_MAX_PENDING) return { ok: false, error: '정리 대기 중인 영상이 너무 많습니다. 몇 편이 끝난 뒤에 다시 넣어 주세요.' };
-
-  if (!title) title = youtubeTitle(id);
-  if (!title) return { ok: false, error: '영상 제목을 가져오지 못했습니다. 제목을 직접 입력해 주세요.' };
-
-  const stamp = new Date().toISOString();
-  if (existing) {
-    // 예전에 실패·제외된 영상을 다시 넣은 경우: 입력값을 새로 고치고 다시 정리
-    sh.getRange(existing.row, COL.category, 1, 1).setNumberFormat('@').setValues([['user']]);
-    sh.getRange(existing.row, COL.title, 1, 3).setNumberFormat('@').setValues([[title, date, 'https://www.youtube.com/watch?v=' + id]]);
-    sh.getRange(existing.row, COL.status).setNumberFormat('@').setValues([['redo']]);
-    sh.getRange(existing.row, COL.updated_at, 1, 2).setNumberFormat('@').setValues([[stamp, '사용자 영상으로 다시 요청했습니다']]);
-    sh.getRange(existing.row, COL.preacher, 1, 2).setNumberFormat('@').setValues([[preacher, scripture]]);
-    sh.getRange(existing.row, COL.owner).setNumberFormat('@').setValues([[email]]);
-  } else {
-    const row = new Array(SERMON_SHEET_HEADERS.length).fill('');
-    row[COL.video_id - 1] = id;
-    row[COL.category - 1] = 'user';
-    row[COL.title - 1] = title;
-    row[COL.published_at - 1] = date;
-    row[COL.url - 1] = 'https://www.youtube.com/watch?v=' + id;
-    row[COL.status - 1] = 'pending';
-    row[COL.updated_at - 1] = stamp;
-    row[COL.note - 1] = '사용자 영상 — 정리 대기 중';
-    row[COL.preacher - 1] = preacher;
-    row[COL.scripture - 1] = scripture;
-    row[COL.owner - 1] = email;
-    const next = Math.max(2, sh.getLastRow() + 1);
-    sh.getRange(next, 1, 1, row.length).setNumberFormat('@').setValues([row]);
-  }
-  const d = dispatchUserRun();
-  return { ok: true, video_id: id, title: title, dispatched: d.dispatched, dispatch_error: d.dispatch_error || '' };
-}
-
-function userVideoMine(user) {
-  const sh = ensureSermonsSheet();
-  const email = String(user.email || '').toLowerCase();
-  const mine = readUserRows(sh)
-    .filter(function (r) { return r.category === 'user' && r.owner === email && r.status !== 'skip'; })
-    .sort(function (x, y) { return String(y.updated_at).localeCompare(String(x.updated_at)); })
-    .map(function (r) {
-      return { video_id: r.video_id, title: r.title, published_at: r.published_at, status: r.status, note: r.note, scripture: r.scripture, preacher: r.preacher, updated_at: r.updated_at };
-    });
-  return { ok: true, videos: mine.slice(0, 100) };
-}
-
-// 내가 올린 영상만 "다시 정리"(redo) 또는 "목록에서 빼기"(skip)
-function userVideoChange(user, body, status) {
-  const id = checkVideoId(body.video_id);
-  const sh = ensureSermonsSheet();
-  const email = String(user.email || '').toLowerCase();
-  const r = readUserRows(sh).filter(function (x) { return x.video_id === id && x.category === 'user'; })[0];
-  if (!r || r.owner !== email) return { ok: false, error: '내가 올린 영상만 바꿀 수 있습니다.' };
-  sh.getRange(r.row, COL.status).setNumberFormat('@').setValues([[status]]);
-  sh.getRange(r.row, COL.updated_at, 1, 2).setNumberFormat('@').setValues([[new Date().toISOString(), status === 'redo' ? '다시 정리를 요청했습니다' : '목록에서 뺐습니다']]);
-  if (status === 'redo') return Object.assign({ ok: true }, dispatchUserRun());
-  return { ok: true };
-}
-
 /* ---------- 말씀결 게임 (Game 탭) ----------
    구글 로그인한 사람마다 한 줄: 경험치 · 달란트 · 연속 도장 · 여정 · 옷장(아이템) 을 state_json 에 담습니다.
-   퀴즈 채점은 서버가 Sermons 탭의 성경공부 퀴즈로 다시 합니다(화면이 보낸 점수를 그대로 믿지 않습니다).
+   퀴즈 채점은 서버가 Daily 탭의 그날 퀴즈로 다시 합니다(화면이 보낸 점수를 그대로 믿지 않습니다).
    날짜는 토론토 기준입니다. 규칙·아이템 값은 아래 GAME_CONF(docs/game-data.js 에서 자동 생성)를 씁니다. */
 
 // <GAME_CONF> (scripts/game-conf.mjs 가 docs/game-data.js 에서 만듭니다 — 직접 고치지 마세요)
@@ -1523,8 +940,7 @@ function gameBlankKey(s) {
     .replace(/[\s.,!?·~'"“”‘’()\[\]{}<>「」『』:;\-_/]/g, '');
 }
 
-// 오늘의 말씀 퀴즈 (Daily 탭, GitHub 동기화가 매일 만듭니다)
-/* ---------- 새벽기도 영상 직접 연결 (관리 화면) ---------- */
+/* ---------- 그날 설교 직접 넣기 (관리 화면) ---------- */
 // body: { date: 'YYYY-MM-DD', url: 유튜브 주소 또는 영상 ID (비우면 연결 해제 → 다음 자동 실행이 다시 찾음) }
 function dailyDawnSet(body) {
   const date = String(body.date || '').trim();
@@ -1567,171 +983,13 @@ function dailyDawnSet(body) {
     sh.getRange(row, cDawn + 1, 1, 1).setValues([[value]]);
   }
   // 사이트에 바로 반영 (시트 내용 내보내기만)
-  let dispatched = false;
-  try {
-    dispatchSync(1, 'none', true);
-    dispatched = true;
-  } catch (err) {
-    dispatched = false;
-  }
-  return { ok: true, date: date, video_id: vid, cleared: !vid, dispatched: dispatched };
+  return { ok: true, date: date, video_id: vid, cleared: !vid, dispatched: tryDispatch('none') };
 }
 
-/* ---------- 오늘의 말씀 진행 상황 (관리 화면) ---------- */
 function dailyCellText(v) {
   if (v instanceof Date) return Utilities.formatDate(v, 'America/Toronto', 'yyyy-MM-dd');
   return String(v === undefined || v === null ? '' : v);
 }
-function dailyStatus() {
-  const run = latestRunSafe();
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Daily');
-  if (!sh || sh.getLastRow() < 2) return { ok: true, run: run, days: [] };
-  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  const col = function (name) { return head.indexOf(name); };
-  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, head.length).getValues();
-  const has = function (r, name) { const c = col(name); return c >= 0 && String(r[c] || '').length > 2; };
-  const days = rows
-    .map(function (r) {
-      const vids = parseJsonArray(col('videos_json') >= 0 ? r[col('videos_json')] : '');
-      return {
-        date: dailyCellText(r[col('date')]),
-        refs: dailyCellText(r[col('refs')]),
-        status: dailyCellText(r[col('status')]),
-        qt: has(r, 'qt_json'), study: has(r, 'study_json'), group: has(r, 'group_json'), quiz: has(r, 'quiz_json'),
-        videos: vids.length,
-        dawn: (function () { const d = parseJsonObject(col('dawn_json') >= 0 ? r[col('dawn_json')] : ''); return d && d.video_id ? { video_id: String(d.video_id), manual: !!d.manual, title: String(d.title || '').slice(0, 120) } : null; })(),
-        updated_at: dailyCellText(r[col('updated_at')]),
-        note: dailyCellText(r[col('note')]).slice(0, 300),
-      };
-    })
-    .filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d.date); })
-    .sort(function (a, b) { return a.date < b.date ? 1 : -1; })
-    .slice(0, 21);
-  return { ok: true, run: run, days: days };
-}
-function latestRunSafe() {
-  try {
-    return latestRun();
-  } catch (err) {
-    return { state: 'unknown' };
-  }
-}
-/* ---------- AI 문장 다듬기 (앱의 모든 기록 칸) ---------- */
-// 스크립트 속성에 모델에 맞는 키가 있어야 합니다: Claude → ANTHROPIC_API_KEY, Gemini → GEMINI_API_KEY.
-// 모델은 관리 화면의 AI 모델(Settings 탭: AI 문장 다듬기 메뉴에 고른 값, 없으면 기본 ai_model)을 씁니다.
-const POLISH_MAX_CHARS = 4000;
-const POLISH_PER_HOUR = 60;
-const POLISH_SYSTEM = [
-  '당신은 교회 성도의 묵상 노트·나눔 글·기도문을 다듬어 주는 한국어 글쓰기 도우미입니다.',
-  '규칙:',
-  '1. 글쓴이의 생각·고백·사실 관계는 그대로 두고, 표현만 다듬습니다. 새로운 내용(성경 구절, 경험, 결심)을 지어내 덧붙이지 않습니다.',
-  '2. 맞춤법·띄어쓰기·문장 부호를 바르게 고치고, 어색한 문장과 중복을 정돈해 매끄럽고 명확하게 합니다.',
-  '3. 어조는 따뜻하고 단정한 신앙적 문체로 하되, 지나치게 꾸미거나 설교조로 바꾸지 않습니다. 원래 존댓말/반말, 1인칭 시점을 유지합니다.',
-  '4. 길이는 원문과 비슷하게(최대 1.3배). 줄바꿈과 목록 구조는 살립니다.',
-  '5. 성경 인용이 있으면 장·절 표기만 바르게 하고 본문은 바꾸지 않습니다.',
-  '반드시 JSON 하나만 출력합니다: {"text": "다듬은 글", "changes": ["무엇을 고쳤는지 짧게 (최대 5개)"]}',
-].join('\n');
-function aiPolish(user, body) {
-  const text = String(body.text || '').trim();
-  if (!text) return { ok: false, error: '다듬을 글을 먼저 적어 주세요.' };
-  if (text.length > POLISH_MAX_CHARS) return { ok: false, error: '글이 너무 깁니다 (' + POLISH_MAX_CHARS + '자까지).' };
-  // 모델: 관리 화면에서 "AI 문장 다듬기" 메뉴에 따로 고른 모델 → 없으면 기본 모델. Gemini 면 GEMINI_API_KEY, Claude 면 ANTHROPIC_API_KEY.
-  const settings = readSettingsMap();
-  const own = MODEL_PATTERN.test(settings.ai_model_polish || '') ? settings.ai_model_polish : '';
-  const model = own || (MODEL_PATTERN.test(settings.ai_model || '') ? settings.ai_model : AI_DEFAULT_MODEL);
-  const gemini = isGeminiName(model);
-  const key = prop(gemini ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY');
-  if (!key) return { ok: false, error: 'AI 문장 다듬기를 쓰려면 Apps Script 스크립트 속성에 ' + (gemini ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY') + ' 를 넣어 주세요.' };
-  const cache = CacheService.getScriptCache();
-  const ck = 'polish:' + sha256(user.email || user.sub || '').slice(0, 16) + ':' + Utilities.formatDate(new Date(), 'America/Toronto', 'yyyyMMddHH');
-  const used = Number(cache.get(ck) || 0);
-  if (used >= POLISH_PER_HOUR) return { ok: false, error: '잠시 뒤에 다시 시도해 주세요 (한 시간에 ' + POLISH_PER_HOUR + '번까지).' };
-  cache.put(ck, String(used + 1), 3600);
-  const where = String(body.context || '').slice(0, 80);
-  const userText = (where ? '[어디에 쓰는 글] ' + where + '\n\n' : '') + '[다듬을 글]\n' + text;
-  const reply = gemini ? polishCallGemini(model, key, userText) : polishCallClaude(model, key, userText);
-  if (!reply.ok) return reply;
-  let out = null;
-  try {
-    const raw = reply.raw;
-    out = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
-  } catch (err) {
-    out = null;
-  }
-  const polished = out && typeof out.text === 'string' ? out.text.trim() : '';
-  if (!polished) return { ok: false, error: 'AI가 다듬은 글을 돌려주지 않았어요. 다시 시도해 주세요.' };
-  const changes = (Array.isArray(out.changes) ? out.changes : []).map(function (c) { return String(c || '').slice(0, 200); }).filter(Boolean).slice(0, 5);
-  return { ok: true, text: polished.slice(0, Math.round(POLISH_MAX_CHARS * 1.5)), changes: changes };
-}
-/** Claude 로 다듬기: { ok:true, raw: 응답 글 } 또는 { ok:false, error } */
-function polishCallClaude(model, key, userText) {
-  const payload = {
-    model: model,
-    max_tokens: 16000,
-    system: POLISH_SYSTEM,
-    messages: [{ role: 'user', content: userText }],
-    output_config: { effort: 'low' }, // 짧은 글 다듬기는 깊게 생각할 필요가 없어 빠르고 저렴하게
-  };
-  const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
-    method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true,
-    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-  });
-  const code = res.getResponseCode();
-  if (code === 401) return { ok: false, error: 'Claude API 키가 올바르지 않습니다. 스크립트 속성 ANTHROPIC_API_KEY 를 확인해 주세요.' };
-  if (code !== 200 && /credit balance/i.test(res.getContentText() || '')) return { ok: false, error: 'Claude API 크레딧이 모두 소진되었어요. 다음 달 크레딧이 들어오면 다시 쓸 수 있어요.' };
-  if (code !== 200) return { ok: false, error: 'AI 응답 오류 (' + code + '). 잠시 뒤 다시 시도해 주세요.' };
-  try {
-    const data = JSON.parse(res.getContentText());
-    return { ok: true, raw: (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text || ''; }).join('') };
-  } catch (err) {
-    return { ok: true, raw: '' };
-  }
-}
-/** Gemini 로 다듬기: 짧은 글이라 생각 깊이는 가장 낮게 */
-function polishCallGemini(model, key, userText) {
-  const payload = {
-    systemInstruction: { parts: [{ text: POLISH_SYSTEM }] },
-    contents: [{ role: 'user', parts: [{ text: userText }] }],
-    generationConfig: { maxOutputTokens: 16000, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } },
-  };
-  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-    method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true,
-    headers: { 'x-goog-api-key': key },
-  });
-  const code = res.getResponseCode();
-  const bodyText = res.getContentText() || '';
-  if (code === 401 || (code === 400 && /api[ _]key/i.test(bodyText))) return { ok: false, error: 'Gemini API 키가 올바르지 않습니다. 스크립트 속성 GEMINI_API_KEY 를 확인해 주세요.' };
-  if (code === 404) return { ok: false, error: 'Gemini 모델 이름을 찾을 수 없습니다 (' + model + '). 관리 화면에서 모델을 다시 골라 주세요.' };
-  if (code !== 200) return { ok: false, error: 'AI 응답 오류 (' + code + '). 잠시 뒤 다시 시도해 주세요.' };
-  try {
-    const data = JSON.parse(bodyText);
-    const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-    return { ok: true, raw: parts.filter(function (p) { return p && !p.thought; }).map(function (p) { return p.text || ''; }).join('') };
-  } catch (err) {
-    return { ok: true, raw: '' };
-  }
-}
-
-/* ---------- 잠언 묵상 진행 상황 (관리) · 퀴즈 채점 ---------- */
-function proverbsSheetRows() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Proverbs');
-  if (!sh || sh.getLastRow() < 2) return { head: [], rows: [] };
-  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  return { head: head, rows: sh.getRange(2, 1, sh.getLastRow() - 1, head.length).getValues() };
-}
-function proverbsStatus() {
-  const t = proverbsSheetRows();
-  const col = function (n) { return t.head.indexOf(n); };
-  const has = function (r, n) { const c = col(n); return c >= 0 && String(r[c] || '').length > 2; };
-  const chapters = [];
-  for (let ch = 1; ch <= 31; ch++) {
-    const r = t.rows.filter(function (x) { return Number(x[col('chapter')]) === ch; })[0];
-    chapters.push(r ? { chapter: ch, status: dailyCellText(r[col('status')]), word: has(r, 'word_json'), qt: has(r, 'qt_json'), study: has(r, 'study_json'), group: has(r, 'group_json'), quiz: has(r, 'quiz_json'), updated_at: dailyCellText(r[col('updated_at')]), note: dailyCellText(r[col('note')]).slice(0, 300) } : { chapter: ch, status: '' });
-  }
-  return { ok: true, run: latestRunSafe(), chapters: chapters };
-}
-// 잠언 퀴즈 ID: prov-YYYYMM-CC (달마다 다시 풀 수 있게 달이 들어 있습니다)
-/** 저장된 퀴즈에서 채점하는 문제 묶음: 객관식(mc) · 빈칸(fb) · 단답식(wa). 예전 퀴즈에는 단답식이 없습니다. */
 function gameQuizLists(quiz) {
   return {
     mc: Array.isArray(quiz.multiple_choice) ? quiz.multiple_choice : [],
@@ -1740,22 +998,9 @@ function gameQuizLists(quiz) {
   };
 }
 
-function gameProverbQuiz(id) {
-  const ch = Number(/^prov-\d{6}-(\d{2})$/.exec(id)[1]);
-  const t = proverbsSheetRows();
-  const cCh = t.head.indexOf('chapter');
-  const cQuiz = t.head.indexOf('quiz_json');
-  for (let i = 0; i < t.rows.length; i++) {
-    if (Number(t.rows[i][cCh]) === ch) {
-      const quiz = parseJsonObject(t.rows[i][cQuiz]);
-      if (Array.isArray(quiz.multiple_choice) && quiz.multiple_choice.length) return gameQuizLists(quiz);
-    }
-  }
-  throw new Error('이 장의 잠언 퀴즈가 아직 준비되지 않았습니다.');
-}
-
 function gameDailyQuiz(id) {
   const m = /^bible-(\d{4})(\d{2})(\d{2})$/.exec(id);
+  if (!m) throw new Error('퀴즈를 찾을 수 없습니다.');
   const date = m[1] + '-' + m[2] + '-' + m[3];
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Daily');
   if (!sh || sh.getLastRow() < 2) throw new Error('이 날의 말씀 퀴즈가 아직 준비되지 않았습니다.');
@@ -1765,7 +1010,7 @@ function gameDailyQuiz(id) {
   if (cDate < 0 || cQuiz < 0) throw new Error('Daily 탭 형식이 올바르지 않습니다.');
   const rows = sh.getRange(2, 1, sh.getLastRow() - 1, head.length).getValues();
   for (let i = 0; i < rows.length; i++) {
-    if (String(rows[i][cDate]) === date) {
+    if (dailyCellText(rows[i][cDate]) === date) {
       const quiz = parseJsonObject(rows[i][cQuiz]);
       return gameQuizLists(quiz);
     }
@@ -1773,23 +1018,7 @@ function gameDailyQuiz(id) {
   throw new Error('이 날의 말씀 퀴즈가 아직 준비되지 않았습니다.');
 }
 
-function gameStudyQuiz(videoId) {
-  if (/^bible-\d{8}$/.test(videoId)) return gameDailyQuiz(videoId);
-  if (/^prov-\d{6}-\d{2}$/.test(videoId)) return gameProverbQuiz(videoId);
-  const sh = getSermonsSheet();
-  const last = sh.getLastRow();
-  if (last < 2) throw new Error('설교를 찾을 수 없습니다.');
-  const ids = sh.getRange(2, COL.video_id, last - 1, 1).getValues();
-  for (let i = 0; i < ids.length; i++) {
-    if (String(ids[i][0]) === videoId) {
-      const study = parseJsonObject(sh.getRange(i + 2, COL.mode_study, 1, 1).getValues()[0][0]);
-      const quiz = study.quiz || {};
-      return gameQuizLists(quiz);
-    }
-  }
-  throw new Error('설교를 찾을 수 없습니다.');
-}
-
+const GAME_NO_NICK = '이름 없는 순례자'; // 누구나 쓰는 곳이라 순위에는 별명만 보입니다 (구글 이름 · 이메일은 내보내지 않음)
 const GAME_KEEP_RECORDS = 200;
 
 /* 퀘스트 점수: docs/game-data.js 의 questScore 와 같은 식입니다 (선택한 값은 GAME_CONF.score) */
@@ -1831,7 +1060,7 @@ function gameWeekScore(st, wk) {
   });
   return sum;
 }
-/* 이 퀘스트의 가족 순위 (처음 푼 기록 기준: 점수 높은 순, 같으면 빠른 순) */
+/* 이 퀘스트의 순위 (처음 푼 기록 기준: 점수 높은 순, 같으면 빠른 순) */
 function gameQuestBoard(user, body) {
   const id = checkVideoId(body.video_id);
   const sh = getGameSheet();
@@ -1844,7 +1073,7 @@ function gameQuestBoard(user, body) {
       if (!rec) return;
       list.push({
         me: String(r[0]) === user.sub,
-        name: st.nick || String(r[2] || '').split(' ')[0] || String(r[1] || '').split('@')[0] || '이름 없음',
+        name: st.nick || GAME_NO_NICK,
         look: Object.assign({}, GAME_CONF.look, st.look || {}),
         sc: Number(rec.sc) || 0,
         s: Number(rec.s) || 0,
@@ -1871,9 +1100,9 @@ function gameQuestOrder(order, n) {
 
 function gameQuiz(st, body, today, events) {
   const videoId = checkVideoId(body.video_id);
-  const quiz = gameStudyQuiz(videoId);
+  const quiz = gameDailyQuiz(videoId);
   const total = quiz.mc.length + quiz.fb.length + quiz.wa.length;
-  if (!total) throw new Error('이 설교에는 퀴즈가 없습니다.');
+  if (!total) throw new Error('아직 퀴즈가 없습니다.');
   const mcAns = Array.isArray(body.mc) ? body.mc : [];
   const fbAns = Array.isArray(body.fb) ? body.fb : [];
   const waAns = Array.isArray(body.wa) ? body.wa : [];
@@ -1897,7 +1126,7 @@ function gameQuiz(st, body, today, events) {
   const fbRight = fbOk.filter(Boolean).length;
   const waRight = waOk.filter(Boolean).length;
   const right = mcRight + fbRight + waRight;
-  // 퀘스트 점수 (가족 순위용): 정답 + 빠른 정답 + 연속 정답 + 만점. 걸린 시간(ms)은 화면에서 받아 범위만 맞춰 씁니다.
+  // 퀘스트 점수 (순위용): 정답 + 빠른 정답 + 연속 정답 + 만점. 걸린 시간(ms)은 화면에서 받아 범위만 맞춰 씁니다.
   // 문제는 객관식 → 빈칸 → 단답식 순으로 번호를 매기고(ms 도 같은 번호), 화면에서 푼 순서(order)대로 연속 정답을 셉니다.
   let oks = mcOk.concat(fbOk, waOk);
   let kinds = quiz.mc.map(function () { return 'mc'; }).concat(quiz.fb.map(function () { return 'fb'; }), quiz.wa.map(function () { return 'wa'; }));
@@ -1930,7 +1159,7 @@ function gameQuiz(st, body, today, events) {
     if (perfect) st.stats.perfect += 1;
     gameGain(st, xp, talents, today, events);
   }
-  // 가족 순위에 올라가는 기록은 "처음 푼 한 번"만 (다시 풀어도 점수가 바뀌지 않아서 신중하게, 공정하게)
+  // 순위에 올라가는 기록은 "처음 푼 한 번"만 (다시 풀어도 점수가 바뀌지 않아서 신중하게, 공정하게)
   if (!st.records) st.records = {};
   const firstRecord = !st.records[videoId];
   if (firstRecord) {
@@ -1962,7 +1191,7 @@ function gameQuiz(st, body, today, events) {
   };
 }
 
-/* 묵상 퀘스트: QT 묵상 질문에 내 답을 적었으면(모두 합쳐 30자 이상) 설교마다 한 번 */
+/* 묵상 퀘스트: QT 묵상 질문에 내 답을 적었으면(모두 합쳐 30자 이상) 날마다 한 번 */
 function gameReflect(st, user, body, today, events) {
   const videoId = checkVideoId(body.video_id);
   if (st.reflects[videoId]) return { result: { already: true } };
@@ -2087,7 +1316,7 @@ function gameView(st, today) {
   };
 }
 
-/* 가족 순위: 이번 주 경험치 · 누적 · 연속 */
+/* 이번 주 순위: 위에서 30명과 나 */
 function gameBoard(user) {
   const sh = getGameSheet();
   const last = sh.getLastRow();
@@ -2102,7 +1331,7 @@ function gameBoard(user) {
         const v = gameView(st, today);
         players.push({
           me: String(r[0]) === user.sub,
-          name: st.nick || String(r[2] || '').split(' ')[0] || String(r[1] || '').split('@')[0] || '이름 없음',
+          name: st.nick || GAME_NO_NICK,
           level: v.level,
           title: st.title || v.levelTitle,
           xp: st.xp,
@@ -2118,29 +1347,341 @@ function gameBoard(user) {
   players.sort(function (a, b) {
     return b.weekXp - a.weekXp || b.xp - a.xp;
   });
-  return { ok: true, players: players, week: wk };
+  return { ok: true, players: players.filter(function (p, i) { p.rank = i + 1; return i < 30 || p.me; }), week: wk };
 }
 
-// ======================================================================
-// 자동 동기화 (정시 예약)
-// GitHub 의 예약 실행은 몇 시간씩 늦거나 아예 빠지는 일이 잦아서, 정해진 시각에는 이 Apps Script 가
-// "지금 동기화" 버튼과 같은 방식으로 GitHub 에 실행을 요청합니다. (GitHub 쪽 예약은 예비용으로 남아 있습니다)
-//   오늘의 말씀 (다음 날 분량) : 매일 06:00
-//   새벽기도 영상 연결         : 매일 07:15, 08:00 (07:15 에 이미 찾았으면 08:00 은 재생목록을 다시 읽지 않고 금방 끝납니다)
-//   주일예배                   : 매주 일요일 18:00 재생목록을 다시 읽어 새 영상 정리, 21:00 한 번 더 (이미 정리했으면 금방 끝납니다)
-// 처음 한 번만: Apps Script 편집기 위쪽 함수 목록에서 setupAutoSync 를 고르고 [실행] → 권한 허용.
-// 매일 새벽 1시쯤 planAutoSync 가 그날의 정확한 시각(±1분)에 실행 예약을 걸어 둡니다.
-// 끄려면 stopAutoSync 를 실행하세요.
-// ======================================================================
+/* ---------- 성경일독 설정과 내용 고치기 (관리 화면) ----------
+   설정은 Settings 탭(year_open · year_channels · year_music · year_ai_model · dawn_playlist),
+   날마다의 설명 · 퀴즈 · 질문은 Year 탭에 한 줄씩. 저장하면 GitHub 에 "사이트에 반영"을 요청합니다. */
+
+const YEAR_SHEET = 'Year';
+const YEAR_HEADERS = ['date', 'guide_json', 'by', 'updated_at', 'note'];
+const YEAR_OPEN_DEFAULT = '2027-01-01';
+const YEAR_MODEL_PATTERN = /^gemini-[\w.-]{2,60}$/;
+
+function yearSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(YEAR_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(YEAR_SHEET);
+    sh.getRange(1, 1, 1, YEAR_HEADERS.length).setValues([YEAR_HEADERS]);
+    sh.getRange(1, 1, sh.getMaxRows(), YEAR_HEADERS.length).setNumberFormat('@');
+  }
+  return sh;
+}
+
+function yearOpenAt() {
+  const v = readSettingsMap().year_open || '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : YEAR_OPEN_DEFAULT;
+}
+
+function yearGet() {
+  const m = readSettingsMap();
+  let run = { state: 'unknown' };
+  try { run = latestRun(); } catch (err) { run = { state: 'unknown', error: String(err.message || err) }; }
+  return {
+    ok: true,
+    run: run,
+    settings: {
+      open_at: yearOpenAt(),
+      channels: m.year_channels ? parseJsonArray(m.year_channels) : null,
+      music: m.year_music ? parseJsonArray(m.year_music) : null,
+      ai_model: YEAR_MODEL_PATTERN.test(m.year_ai_model || '') ? m.year_ai_model : '',
+      dawn_playlist: m.dawn_playlist || '',
+    },
+  };
+}
+
+function yearSet(body) {
+  const writes = [];
+  if (body.open_at !== undefined) {
+    const d = String(body.open_at || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { ok: false, error: '여는 날짜를 골라 주세요.' };
+    writes.push(['year_open', d]);
+  }
+  if (body.channels !== undefined) {
+    const list = (Array.isArray(body.channels) ? body.channels : []).map(function (x) { return cleanEditText(x, 60); }).filter(Boolean).slice(0, 40);
+    writes.push(['year_channels', JSON.stringify(list)]);
+  }
+  if (body.music !== undefined) {
+    const list = [];
+    (Array.isArray(body.music) ? body.music : []).slice(0, 60).forEach(function (x) {
+      const id = parseVideoId(x && x[0]);
+      if (id) list.push([id, cleanEditText(x[1], 80) || youtubeTitle(id) || '기도 음악']);
+    });
+    writes.push(['year_music', JSON.stringify(list)]);
+  }
+  if (body.ai_model !== undefined) {
+    const md = String(body.ai_model || '').trim();
+    if (md && !YEAR_MODEL_PATTERN.test(md)) return { ok: false, error: 'AI 모델 이름이 올바르지 않습니다. 예: gemini-3.8-flash' };
+    writes.push(['year_ai_model', md]);
+  }
+  if (body.dawn_playlist !== undefined) {
+    const raw = String(body.dawn_playlist || '').trim();
+    if (raw && !playlistIdOf(raw)) return { ok: false, error: '재생목록 주소가 올바르지 않습니다. 예: https://youtube.com/playlist?list=PL…' };
+    writes.push(['dawn_playlist', raw]);
+  }
+  writes.forEach(function (w) { writeSetting(w[0], w[1]); });
+  return Object.assign(yearGet(), { dispatched: tryDispatch('none') });
+}
+
+/** 하루치 내용의 모양 확인 (scripts/lib/year.mjs 의 checkGuide 와 같은 규칙) */
+function yearCheckGuide(g) {
+  const text = function (v, max) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max); };
+  if (!g || !text(g.t, 80)) throw new Error('제목이 비어 있습니다.');
+  const ch = (Array.isArray(g.ch) ? g.ch : []).map(function (x) {
+    const c = { k: text(x.k, 8), w: text(x.w, 120), s: text(x.s, 700), l: (Array.isArray(x.l) ? x.l : []).map(function (p) { return text(p, 1500); }).filter(Boolean).slice(0, 4), v: text(x.v, 40), q: text(x.q, 400) };
+    if (!/^\d{1,2}\.\d{1,3}$/.test(c.k) || !c.s) throw new Error('장마다 짧은 설명이 있어야 합니다.');
+    return c;
+  });
+  if (!ch.length) throw new Error('장 설명이 없습니다.');
+  const q = (Array.isArray(g.q) ? g.q : []).map(function (x, i) {
+    const o = (Array.isArray(x.o) ? x.o : []).map(function (t) { return text(t, 120); });
+    const a = Number(x.a);
+    if (!text(x.q, 300) || o.length !== 4 || o.some(function (t, j) { return !t || o.indexOf(t) !== j; }) || !(a >= 0 && a <= 3 && a % 1 === 0) || !text(x.y, 400)) throw new Error((i + 1) + '번 문제를 확인해 주세요. (질문, 서로 다른 보기 네 개, 정답, 풀이)');
+    return { q: text(x.q, 300), o: o, a: a, y: text(x.y, 400) };
+  });
+  if (q.length !== 10) throw new Error('퀴즈는 10문제여야 합니다. (지금 ' + q.length + '문제)');
+  const th = (Array.isArray(g.th) ? g.th : []).map(function (t) { return text(t, 300); }).filter(Boolean);
+  if (th.length !== 2) throw new Error('생각해 보기 질문은 두 개여야 합니다.');
+  const w = (Array.isArray(g.w) ? g.w : []).map(function (x) { return [text(x && x[0], 40), text(x && x[1], 300)]; }).filter(function (x) { return x[0] && x[1]; }).slice(0, 8);
+  return { t: text(g.t, 80), ch: ch, w: w, q: q, th: th };
+}
+
+function yearGuideSave(body) {
+  const date = String(body.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: '날짜가 올바르지 않습니다.' };
+  const guide = yearCheckGuide(body.guide);
+  const sh = yearSheet();
+  const last = sh.getLastRow();
+  let row = 0;
+  if (last >= 2) {
+    const dates = sh.getRange(2, 1, last - 1, 1).getValues();
+    for (let i = 0; i < dates.length; i++) if (dailyCellText(dates[i][0]) === date) { row = i + 2; break; }
+  }
+  sh.getRange(row || Math.max(2, last + 1), 1, 1, YEAR_HEADERS.length).setNumberFormat('@').setValues([[date, JSON.stringify(guide), 'admin', new Date().toISOString(), '관리 화면에서 고침']]);
+  return { ok: true, date: date, dispatched: tryDispatch('none') };
+}
+
+/* ---------- 성경일독 알림 (Alarms 탭) ----------
+   사람마다 한 줄: 켬/끔 · 시각 · 받을 기기들. 내용 없는 웹 푸시만 보내고, 무슨 본문인지는 기기(docs/sw.js)가 찾아 보여 줍니다.
+   다음으로 울릴 시각에 alarmTick 을 한 번 예약하고, 울린 뒤 다음 시각을 다시 예약합니다. 그날 도장을 이미 받았으면 보내지 않습니다. */
+
+const ALARM_SHEET = 'Alarms';
+const ALARM_HEADERS = ['user_sub', 'on', 'time', 'devices_json', 'last_day', 'updated_at'];
+const ALARM_DEFAULT = '07:00';
+const ALARM_MAX_DEVICES = 6;
+const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|[\w.-]+\.push\.services\.mozilla\.com|updates\.push\.services\.mozilla\.com|[\w.-]*\.?push\.apple\.com|[\w.-]+\.notify\.windows\.com)\//;
+
+function alarmSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(ALARM_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(ALARM_SHEET);
+    sh.getRange(1, 1, 1, ALARM_HEADERS.length).setValues([ALARM_HEADERS]);
+    sh.getRange(1, 1, sh.getMaxRows(), ALARM_HEADERS.length).setNumberFormat('@');
+  }
+  return sh;
+}
+function alarmRows(sh) {
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, ALARM_HEADERS.length).getDisplayValues().map(function (r, i) {
+    return { row: i + 2, sub: r[0], on: r[1] === '1', time: /^\d{2}:\d{2}$/.test(r[2]) ? r[2] : ALARM_DEFAULT, devices: parseJsonArray(r[3]), last_day: r[4] };
+  });
+}
+function alarmSave(sh, a) {
+  const row = a.row || Math.max(2, sh.getLastRow() + 1);
+  sh.getRange(row, 1, 1, ALARM_HEADERS.length).setNumberFormat('@').setValues([[a.sub, a.on ? '1' : '', a.time, JSON.stringify(a.devices), a.last_day || '', new Date().toISOString()]]);
+  a.row = row;
+}
+function nowHm() {
+  return Utilities.formatDate(new Date(), 'America/Toronto', 'HH:mm');
+}
+
+function handleAlarm(user, action, body) {
+  const sh = alarmSheet();
+  const a = alarmRows(sh).filter(function (x) { return x.sub === user.sub; })[0] || { row: 0, sub: user.sub, on: false, time: ALARM_DEFAULT, devices: [], last_day: '' };
+  if (action === 'notes_alarm_set') {
+    const time = String(body.time || a.time);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: '시각을 다시 골라 주세요.' };
+    a.on = body.on === true;
+    a.time = time;
+    a.last_day = time <= nowHm() ? todayString() : ''; // 오늘 그 시각이 이미 지났으면 내일부터
+    alarmSave(sh, a);
+    alarmPlan();
+  } else if (action === 'notes_alarm_device') {
+    const url = String(body.endpoint || '');
+    if (url.length > 1000 || !PUSH_HOSTS.test(url)) return { ok: false, error: '이 브라우저의 알림 주소를 쓸 수 없습니다.' };
+    a.devices = a.devices.filter(function (d) { return d !== url; }).concat([url]).slice(-ALARM_MAX_DEVICES);
+    alarmSave(sh, a);
+  } else if (action !== 'notes_alarm_get') return { ok: false, error: '알 수 없는 작업입니다.' };
+  return { ok: true, alarm: { on: a.on, time: a.time, devices: a.devices.length, key: pushKeys().pub } };
+}
+
+/** 오늘 남은 알림 가운데 가장 이른 시각에 한 번 예약합니다 */
+function alarmPlan() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'alarmTick') ScriptApp.deleteTrigger(t); });
+  const today = todayString();
+  const now = nowHm();
+  const next = alarmRows(alarmSheet())
+    .filter(function (a) { return a.on && a.devices.length && a.last_day !== today && a.time > now; })
+    .map(function (a) { return a.time; })
+    .sort()[0];
+  if (next) ScriptApp.newTrigger('alarmTick').timeBased().at(torontoAt(today, Number(next.slice(0, 2)), Number(next.slice(3)))).create();
+  return next || '';
+}
+
+/** 시각이 된 사람들에게 보냅니다 */
+function alarmTick() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const today = todayString();
+    const now = Utilities.formatDate(new Date(Date.now() + 60000), 'America/Toronto', 'HH:mm'); // 1분 일찍 깨어나도 함께 보냅니다
+    const sh = alarmSheet();
+    const due = today < yearOpenAt() ? [] : alarmRows(sh).filter(function (a) { return a.on && a.devices.length && a.last_day !== today && a.time <= now; });
+    if (due.length) {
+      const read = alarmReadToday(today);
+      const auth = {};
+      due.forEach(function (a) {
+        if (!read[a.sub]) a.devices = a.devices.filter(function (url) { return pushSend(url, auth); });
+        a.last_day = today;
+        alarmSave(sh, a);
+      });
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  alarmPlan();
+}
+function alarmReadToday(today) {
+  const out = {};
+  const sh = getGameSheet();
+  const last = sh.getLastRow();
+  if (last < 2) return out;
+  sh.getRange(2, 1, last - 1, 4).getValues().forEach(function (r) {
+    const days = parseJsonObject(r[3]).readDays || {};
+    if (days[today]) out[String(r[0])] = true;
+  });
+  return out;
+}
+
+/** 한 기기에 보냅니다. false = 더는 쓸 수 없는 주소라 지웁니다 */
+function pushSend(url, auth) {
+  try {
+    const aud = /^https:\/\/[^/]+/.exec(url)[0];
+    if (!auth[aud]) auth[aud] = 'vapid t=' + pushToken(aud) + ', k=' + pushKeys().pub;
+    const res = UrlFetchApp.fetch(url, { method: 'post', payload: '', headers: { Authorization: auth[aud], TTL: '10800', Urgency: 'normal' }, muteHttpExceptions: true });
+    const code = res.getResponseCode();
+    if (code >= 300) Logger.log('알림 응답 ' + code + ' ' + aud + ' ' + String(res.getContentText()).slice(0, 200));
+    return code !== 404 && code !== 410;
+  } catch (err) {
+    Logger.log('알림 실패: ' + err);
+    return true;
+  }
+}
+
+/* 웹 푸시 서명 (VAPID, ES256). Apps Script 에는 이 서명이 없어서 P-256 계산을 직접 합니다. */
+const EC = {
+  p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
+  n: BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+  gx: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+  gy: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'),
+};
+const B0 = BigInt(0), B1 = BigInt(1), B2 = BigInt(2), B3 = BigInt(3), B4 = BigInt(4), B8 = BigInt(8);
+function ecMod(a, m) { const r = a % m; return r < B0 ? r + m : r; }
+function ecInv(a, m) {
+  let r0 = m, r1 = ecMod(a, m), t0 = B0, t1 = B1;
+  while (r1 > B0) { const q = r0 / r1; let x = r0 - q * r1; r0 = r1; r1 = x; x = t0 - q * t1; t0 = t1; t1 = x; }
+  return ecMod(t0, m);
+}
+// 점은 야코비 좌표 [X, Y, Z] (Z = 0 이면 무한원점)
+function ecDouble(P) {
+  const p = EC.p;
+  if (P[2] === B0) return P;
+  const zz = ecMod(P[2] * P[2], p), yy = ecMod(P[1] * P[1], p), s = ecMod(B4 * P[0] * yy, p);
+  const m = ecMod(B3 * (P[0] - zz) * (P[0] + zz), p);
+  const x = ecMod(m * m - B2 * s, p);
+  return [x, ecMod(m * (s - x) - B8 * yy * yy, p), ecMod(B2 * P[1] * P[2], p)];
+}
+function ecAdd(P, Q) {
+  const p = EC.p;
+  if (P[2] === B0) return Q;
+  if (Q[2] === B0) return P;
+  const z1 = ecMod(P[2] * P[2], p), z2 = ecMod(Q[2] * Q[2], p);
+  const u1 = ecMod(P[0] * z2, p), u2 = ecMod(Q[0] * z1, p);
+  const s1 = ecMod(P[1] * z2 * Q[2], p), s2 = ecMod(Q[1] * z1 * P[2], p);
+  if (u1 === u2) return s1 === s2 ? ecDouble(P) : [B1, B1, B0];
+  const h = ecMod(u2 - u1, p), r = ecMod(s2 - s1, p), hh = ecMod(h * h, p), hhh = ecMod(h * hh, p), v = ecMod(u1 * hh, p);
+  const x = ecMod(r * r - hhh - B2 * v, p);
+  return [x, ecMod(r * (v - x) - s1 * hhh, p), ecMod(P[2] * Q[2] * h, p)];
+}
+function ecMul(k) {
+  let R = [B1, B1, B0];
+  const bits = k.toString(2);
+  for (let i = 0; i < bits.length; i++) {
+    R = ecDouble(R);
+    if (bits[i] === '1') R = ecAdd(R, [EC.gx, EC.gy, B1]);
+  }
+  const zi = ecInv(R[2], EC.p), zz = ecMod(zi * zi, EC.p);
+  return [ecMod(R[0] * zz, EC.p), ecMod(R[1] * zz * zi, EC.p)];
+}
+function hex64(n) { return ('0'.repeat(64) + n.toString(16)).slice(-64); }
+function hexBytes(hex) {
+  const out = [];
+  for (let i = 0; i < hex.length; i += 2) { const b = parseInt(hex.substr(i, 2), 16); out.push(b > 127 ? b - 256 : b); } // Apps Script 의 바이트는 -128 ~ 127
+  return out;
+}
+function b64u(data) { return Utilities.base64EncodeWebSafe(data).replace(/=+$/, ''); }
+
+function pushKeys() {
+  const props = PropertiesService.getScriptProperties();
+  let d = props.getProperty('PUSH_PRIVATE');
+  let pub = props.getProperty('PUSH_PUBLIC');
+  if (!d || !pub) {
+    const n = ecMod(BigInt('0x' + sha256(Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid())), EC.n - B1) + B1;
+    d = hex64(n);
+    const P = ecMul(n);
+    pub = b64u(hexBytes('04' + hex64(P[0]) + hex64(P[1])));
+    props.setProperties({ PUSH_PRIVATE: d, PUSH_PUBLIC: pub });
+  }
+  return { d: d, pub: pub };
+}
+function ecSign(text, dHex) {
+  const d = BigInt('0x' + dHex);
+  const zHex = sha256(text);
+  const z = BigInt('0x' + zHex);
+  for (let i = 0; ; i++) {
+    // 서명마다 다른 비밀 수 k 를 비밀키와 내용에서 만들어, 같은 k 가 다른 내용에 다시 쓰이지 않게 합니다
+    const mac = Utilities.computeHmacSha256Signature(zHex + ':' + i, dHex);
+    const k = BigInt('0x' + mac.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join(''));
+    if (k === B0 || k >= EC.n) continue;
+    const r = ecMod(ecMul(k)[0], EC.n);
+    const s = ecMod(ecInv(k, EC.n) * (z + r * d), EC.n);
+    if (r !== B0 && s !== B0) return b64u(hexBytes(hex64(r) + hex64(s)));
+  }
+}
+function pushToken(aud) {
+  const body = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' })) + '.' + b64u(JSON.stringify({ aud: aud, exp: Math.floor(Date.now() / 1000) + 43200, sub: 'https://hanyj123-cmd.github.io/SermonNotes/' }));
+  return body + '.' + ecSign(body, pushKeys().d);
+}
+
+/* ---------- 정시 예약 ----------
+   GitHub 의 예약 실행은 몇 시간씩 늦거나 빠지는 일이 잦아서, 정해진 시각에는 이 Apps Script 가 실행을 요청합니다.
+     설명 · 퀴즈 만들기(오늘부터 한 주치 가운데 빠진 날) : 매일 06:00
+     새벽설교 찾기                                       : 매일 07:15, 08:00, 10:30 (10:30 에는 교회 새벽설교가 없는 날 다른 채널에서도 찾습니다)
+     성경일독 알림                                       : 사람마다 고른 시각 (alarmTick)
+   처음 한 번만: 편집기 위쪽 함수 목록에서 setupAutoSync 를 고르고 [실행] → 권한 허용. 끄려면 stopAutoSync.
+   매일 새벽 1시쯤 planAutoSync 가 그날의 정확한 시각에 예약을 걸어 둡니다. */
 const AUTO_TZ = 'America/Toronto';
 const AUTO_JOBS = [
   { fn: 'autoSyncDaily', hour: 6, minute: 0 },
   { fn: 'autoSyncDawn', hour: 7, minute: 15 },
   { fn: 'autoSyncDawn', hour: 8, minute: 0 },
-  { fn: 'autoSyncSunday', hour: 18, minute: 0, sunday: true },
-  { fn: 'autoSyncSunday', hour: 21, minute: 0, sunday: true },
+  { fn: 'autoSyncDawn', hour: 10, minute: 30 },
 ];
-const AUTO_HANDLERS = ['planAutoSync', 'autoSyncDaily', 'autoSyncDawn', 'autoSyncSunday'];
+const AUTO_HANDLERS = ['planAutoSync', 'autoSyncDaily', 'autoSyncDawn', 'autoSyncSunday', 'alarmTick'];
 
 /** 토론토 날짜 ymd(yyyy-MM-dd)의 hh:mm 을 실제 시각(Date)으로 바꿉니다 (서머타임 반영) */
 function torontoAt(ymd, hour, minute) {
@@ -2175,43 +1716,28 @@ function stopAutoSync() {
   Logger.log('자동 동기화를 껐습니다.');
 }
 
-/** 매일 새벽: 오늘(토론토)의 06:00 · 07:15 · 08:00 (일요일은 18:00 · 21:00 도) 실행을 정확한 시각으로 예약합니다 */
+/** 매일 새벽: 오늘 남은 시각들을 정확히 예약합니다 */
 function planAutoSync() {
   deleteAutoTriggers(true);
   const now = new Date();
   const ymd = Utilities.formatDate(now, AUTO_TZ, 'yyyy-MM-dd');
   const planned = [];
-  const isSunday = Utilities.formatDate(torontoAt(ymd, 12, 0), AUTO_TZ, 'u') === '7'; // u: 1=월 … 7=일
   AUTO_JOBS.forEach(function (job) {
-    if (job.sunday && !isSunday) return;
     const when = torontoAt(ymd, job.hour, job.minute);
     if (when.getTime() <= now.getTime() + 60000) return; // 이미 지난 시각은 건너뜀
     ScriptApp.newTrigger(job.fn).timeBased().at(when).create();
     planned.push(job.fn + ' ' + Utilities.formatDate(when, AUTO_TZ, 'HH:mm'));
   });
+  const alarm = alarmPlan();
+  if (alarm) planned.push('alarmTick ' + alarm);
   return planned;
 }
 
 /** GitHub 에 실행을 요청합니다. 실패하면 1분 뒤 한 번 더 */
 function autoDispatch(categories) {
-  try {
-    dispatchSync(1, categories, false, {});
-  } catch (err) {
-    Utilities.sleep(60000);
-    dispatchSync(1, categories, false, {});
-  }
+  if (tryDispatch(categories)) return;
+  Utilities.sleep(60000);
+  dispatchSync(categories);
 }
-
-// 오늘의 말씀: 내일 분량(혹시 빠졌으면 오늘 것도)을 만듭니다
 function autoSyncDaily() { autoDispatch('daily'); }
-// 새벽기도 영상: 재생목록에서 오늘 영상을 찾아 연결합니다
 function autoSyncDawn() { autoDispatch('dawn_video'); }
-// 주일예배: 재생목록을 다시 읽어 새로 올라온 주일 설교를 정리합니다 (설교 퀴즈 객관식 20문제 포함)
-function autoSyncSunday() {
-  try {
-    dispatchSync(5, 'sunday', false, {});
-  } catch (err) {
-    Utilities.sleep(60000);
-    dispatchSync(5, 'sunday', false, {});
-  }
-}

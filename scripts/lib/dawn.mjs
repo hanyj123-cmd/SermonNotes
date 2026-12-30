@@ -1,14 +1,38 @@
-// 새벽기도 영상 연결: 정해진 유튜브 재생목록에서 날짜별 새벽기도 영상을 찾아 "오늘의 말씀" 그 날짜에 1:1로 붙입니다.
-//   · AI 정리 없이 영상 링크만 연결합니다 (Daily 탭의 dawn_json 열).
-//   · 재생목록 주소는 관리 화면에서 바꿀 수 있습니다 (Settings 탭의 dawn_playlist). 없으면 기본 재생목록.
-//   · 관리 화면에서 직접 넣은 영상(manual)은 자동 연결이 덮어쓰지 않습니다.
-//   · 재생목록에 아직 없으면 채널 업로드(라이브 포함)에서 찾습니다. 교회가 재생목록에는 늦게 넣는 일이 많습니다.
-//   · 예약: 매일 07:15, 그때 오늘 영상이 없으면 08:00 에 다시 (scripts/gate.mjs). 오늘 영상이 이미 있으면 재생목록을 다시 읽지 않습니다.
-import { extractPlaylistId, classifyVideo } from './youtube.mjs';
-import { torontoDate, DAILY_TIME_ZONE } from './daily.mjs';
+// 그날의 설교 찾기
+//   ① 토론토영락교회 새벽기도 재생목록(관리 화면에서 바꿀 수 있음)과 그 채널의 업로드에서 날짜가 맞는 새벽설교
+//   ② 새벽설교가 없는 날(주일, 특별 집회 등)은 정해 둔 채널들 안에서만 그날 본문 설교를 찾습니다
+//   관리 화면에서 직접 넣은 영상(manual)은 건드리지 않습니다. 결과는 Daily 탭의 dawn_json 열에 둡니다.
+import { torontoDate, TIME_ZONE } from './daily.mjs';
 
 export const DAWN_DEFAULT_PLAYLIST = 'https://youtube.com/playlist?list=PLexqr1dnrjPzF_IXx_pR1YRKUx13rX7CT&si=sZADQZD6sK25peYz';
 const API = 'https://www.googleapis.com/youtube/v3';
+
+export function extractPlaylistId(input) {
+  const s = String(input || '').trim();
+  if (/^(PL|UU|OL|FL|LL)[\w-]{10,}$/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    const list = u.searchParams.get('list');
+    if (list) return list;
+  } catch {
+    /* not a URL */
+  }
+  return null;
+}
+
+export function classifyVideo(item) {
+  if (!item) return { ready: false, reason: '영상을 찾을 수 없음 (삭제 또는 비공개)' };
+  const live = item.snippet?.liveBroadcastContent;
+  if (live === 'upcoming') return { ready: false, reason: '예정된 라이브/프리미어 (아직 영상이 없음)' };
+  if (live === 'live') return { ready: false, reason: '지금 라이브 중 (방송이 끝난 뒤 처리)' };
+  const privacy = item.status?.privacyStatus;
+  if (privacy === 'private') return { ready: false, reason: '비공개 영상' };
+  const upload = item.status?.uploadStatus;
+  if (upload === 'uploaded') return { ready: false, reason: '업로드 처리 중' };
+  if (upload === 'failed' || upload === 'rejected' || upload === 'deleted') return { ready: false, reason: `사용할 수 없는 영상 (${upload})` };
+  if (item.contentDetails?.duration === 'P0D') return { ready: false, reason: '아직 재생 시간이 없는 영상 (방송 직후 처리 중)' };
+  return { ready: true, reason: '' };
+}
 
 /** Settings 의 dawn_playlist → 재생목록 ID (잘못됐으면 기본값) */
 export function dawnPlaylistId(setting) {
@@ -19,7 +43,7 @@ export function dawnPlaylistId(setting) {
 export function torontoDayOf(iso) {
   const t = new Date(iso);
   if (isNaN(t)) return '';
-  return new Intl.DateTimeFormat('en-CA', { timeZone: DAILY_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t);
 }
 
 /**
@@ -146,4 +170,38 @@ export async function findDawnUpdates({ rows, playlistId, apiKey, dates, force =
   }
   log(`🙏 새벽기도 영상: 재생목록 ${all.length}편 확인${fromChannel ? ` + 채널 업로드에서 ${fromChannel}일` : ''} → ${updates.length}일 연결 (${updates.map((u) => u.date).join(', ') || '새로 연결할 영상 없음'})`);
   return updates;
+}
+
+/* ---------- 새벽설교가 없는 날: 정해 둔 채널 안에서 그날 본문 설교 ---------- */
+const norm = (s) => String(s || '').toLowerCase().replace(/[\s·|.,_-]+/g, '');
+const seconds = (iso) => {
+  const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(String(iso || ''));
+  return m ? Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0) : 0;
+};
+/** 제목이 그 장의 설교인지: 「로마서 10장」 「롬 10:」 「로마서10:9-13」 (다른 장이면 false) */
+export function titleHasChapter(title, name, short, chapter) {
+  const t = String(title || '').replace(/\s+/g, '');
+  return [name, short].some((b) => new RegExp(`(^|[^가-힣])${b}(제)?${chapter}(장|편|:|강)`).test(t) || (b === name && new RegExp(`${b}(제)?${chapter}(장|편|:|강)`).test(t)));
+}
+/** chapters: [{ name, short, c }] → { video_id, title, ch, kind:'other' } 또는 null */
+export async function findOtherSermon(chapters, channels, apiKey, { fetchImpl = fetch, log = () => {} } = {}) {
+  const allow = new Set(channels.map(norm));
+  for (const x of [...chapters].reverse().slice(0, 3)) {
+    // 뒤의 장(대개 신약)부터 찾습니다
+    const q = `${x.name} ${x.c}${x.name === '시편' ? '편' : '장'} 설교`;
+    const found = [];
+    for (const extra of ['', ` ${channels[Math.abs(x.c) % channels.length]}`]) {
+      const data = await api('search', { part: 'snippet', type: 'video', q: q + extra, maxResults: '50', relevanceLanguage: 'ko', videoEmbeddable: 'true' }, apiKey, fetchImpl);
+      for (const it of data.items || []) if (allow.has(norm(it.snippet?.channelTitle)) && titleHasChapter(it.snippet?.title, x.name, x.short, x.c)) found.push(it.id?.videoId);
+      if (found.length) break;
+    }
+    if (!found.length) continue;
+    const det = await api('videos', { part: 'snippet,status,contentDetails', id: [...new Set(found)].slice(0, 20).join(',') }, apiKey, fetchImpl);
+    const v = (det.items || []).find((it) => classifyVideo(it).ready && allow.has(norm(it.snippet?.channelTitle)) && seconds(it.contentDetails?.duration) >= 300 && seconds(it.contentDetails?.duration) <= 5400);
+    if (v) {
+      log(`   다른 채널 설교: ${v.snippet.channelTitle} 「${v.snippet.title}」`);
+      return { video_id: v.id, title: v.snippet.title, ch: v.snippet.channelTitle, kind: 'other', manual: false };
+    }
+  }
+  return null;
 }

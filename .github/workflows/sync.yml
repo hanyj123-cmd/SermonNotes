@@ -1,56 +1,34 @@
-name: 설교 정리 · 오늘의 말씀 동기화
+name: 성경일독 자료 준비
 
 on:
   schedule:
-    # GitHub 예약은 UTC만 지원하고 토론토는 서머타임이 있어서, 여름용·겨울용 두 개씩 등록하고
-    # 아래 gate 작업이 "지금이 정해진 토론토 시각인지" 보고 맞는 쪽만 실행하게 합니다.
-    - cron: '0 22 * * 0' # 주일예배 일요일 18:00 (여름 EDT)
-    - cron: '0 23 * * 0' # 주일예배 일요일 18:00 (겨울 EST)
-    - cron: '0 1 * * 1' # 주일예배 다시 확인 일요일 21:00 (여름 EDT, UTC로는 월요일 01:00)
-    - cron: '0 2 * * 1' # 주일예배 다시 확인 일요일 21:00 (겨울 EST)
-    # ↓ 예비용 (정시 실행은 Apps Script 시간 트리거가 맡습니다. GitHub 예약은 몇 시간씩 늦거나 빠지는 일이 잦습니다)
-    - cron: '0 10 * * *' # 오늘의 말씀 매일 06:00 — 다음 날 분량 (여름 EDT)
-    - cron: '0 11 * * *' # 오늘의 말씀 매일 06:00 — 다음 날 분량 (겨울 EST)
-    - cron: '15 11 * * *' # 새벽기도 영상 연결 07:15 (여름 EDT)
-    - cron: '15 12 * * *' # 새벽기도 영상 연결 07:15 (겨울 EST)
-    - cron: '0 12 * * *' # 새벽기도 영상 다시 확인 08:00 (여름 EDT)
-    - cron: '0 13 * * *' # 새벽기도 영상 다시 확인 08:00 (겨울 EST)
+    # 정시 실행은 Apps Script 시간 트리거(Code.gs 의 setupAutoSync)가 맡고, 아래 예약은 그것이 빠졌을 때를 위한 예비용입니다.
+    # GitHub 예약은 UTC 라서 여름 · 겨울 시각을 따로 맞추지 않고 토론토 새벽~오전에 네 번 돕니다. 이미 준비된 날은 금방 끝납니다.
+    - cron: '20 10 * * *' # 설명 · 퀴즈 (토론토 05:20 / 06:20)
+    - cron: '40 12 * * *' # 새벽설교 (07:40 / 08:40)
+    - cron: '50 15 * * *' # 새벽설교, 없으면 다른 채널 (10:50 / 11:50)
   workflow_dispatch:
     inputs:
-      max_new:
-        description: '이번 실행에서 정리할 최대 영상 수'
-        required: false
-        default: '5'
       categories:
-        description: '확인할 구분 (쉼표로: sunday,dawn,wednesday,youth / all = 전부 / daily = 오늘의 말씀만 / proverbs = 잠언 묵상만 / dawn_video = 새벽기도 영상 연결만, 비우면 주일예배만)'
+        description: 'daily = 설명·퀴즈 만들기 / dawn_video = 새벽설교 / none = 시트 내용을 사이트에 반영만'
         required: false
-        default: ''
-      export_only:
-        description: '새로 정리하지 않고 시트의 현재 내용을 사이트에 반영만 하기 (제목·설교자 수정 후 사용, true/false)'
-        required: false
-        default: 'false'
-      bible_check:
-        description: '성경 본문 가져오기 점검만 하기 (true/false)'
-        required: false
-        default: 'false'
+        default: 'daily'
       daily_dates:
-        description: '오늘의 말씀을 만들 날짜 (쉼표로, 예: 2026-10-08,2026-10-09 — 비우면 내일·오늘 중 빠진 것)'
+        description: '만들 날짜 (쉼표로, 예: 2027-01-06,2027-01-07. 비우면 열흘 안에서 빠진 날)'
         required: false
         default: ''
       daily_force:
-        description: '이미 만든 오늘의 말씀도 다시 만들기 (true/false)'
+        description: '이미 있는 날도 다시 만들기 (true/false)'
+        required: false
+        default: 'false'
+      # 아래 셋은 예전 서버 코드(Code.gs)가 보내는 값이라 받아만 둡니다
+      max_new:
+        required: false
+        default: ''
+      export_only:
         required: false
         default: 'false'
       daily_modes:
-        description: '다시 만들 부분만 (쉼표로: qt,study,group,quiz,videos · 잠언은 word,qt,study,group,quiz — 비우면 전부)'
-        required: false
-        default: ''
-      sermon_modes:
-        description: '다시 정리 표시한 영상에서 새로 만들 부분만 (쉼표로: review,qt,study,group — 비우면 전부)'
-        required: false
-        default: ''
-      proverbs:
-        description: '잠언 묵상: 만들 장 (쉼표로 3,7 / missing = 빠진 장 6개까지 — 비우면 오늘·내일 장 + 빠진 장 3개)'
         required: false
         default: ''
 
@@ -62,80 +40,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      run: ${{ steps.gate.outputs.run }}
-      categories: ${{ steps.gate.outputs.categories }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - id: gate
-        run: node scripts/gate.mjs
-        env:
-          SCHEDULE: ${{ github.event.schedule }}
-
   sync:
-    needs: gate
-    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - run: npm ci
 
-      - name: 성경 본문 가져오기 점검 (점검만 선택했을 때)
-        if: github.event.inputs.bible_check == 'true'
-        run: node scripts/bible-check.mjs
-
-      - name: 재생목록 확인 → 자막 수집 또는 영상 분석 → AI(Claude·Gemini) 정리 → Sheets 저장 → JSON 내보내기
-        if: github.event.inputs.bible_check != 'true'
+      - name: 설명 · 퀴즈 만들기, 설교 찾기, 내보내기
         env:
-          ONLY_CATEGORIES: ${{ github.event.inputs.categories || needs.gate.outputs.categories }}
+          CATEGORIES: ${{ github.event.inputs.export_only == 'true' && 'none' || github.event.inputs.categories || (github.event.schedule && github.event.schedule != '20 10 * * *' && 'dawn_video') || 'daily' }}
+          DATES: ${{ github.event.inputs.daily_dates }}
+          FORCE: ${{ github.event.inputs.daily_force }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
-          CLAUDE_EFFORT: ${{ vars.CLAUDE_EFFORT }}
-          SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
-          AUTO_WITHIN_DAYS: ${{ vars.AUTO_WITHIN_DAYS }}
-          RETRY_DAYS: ${{ vars.RETRY_DAYS }}
-          MAX_NEW_PER_RUN: ${{ github.event.inputs.max_new || vars.MAX_NEW_PER_RUN || '5' }}
-          DAILY_DATES: ${{ github.event.inputs.daily_dates }}
-          DAILY_FORCE: ${{ github.event.inputs.daily_force }}
-          DAILY_MODES: ${{ github.event.inputs.daily_modes }}
-          SERMON_MODES: ${{ github.event.inputs.sermon_modes }}
-          PROVERBS: ${{ github.event.inputs.proverbs }}
-        run: node scripts/sync.mjs ${{ github.event.inputs.export_only == 'true' && '--export-only' || '' }}
+        run: node scripts/sync.mjs
 
-      - name: 변경된 데이터 커밋
+      - name: 바뀐 자료 올리기
         run: |
           git config user.name "sermon-notes-bot"
           git config user.email "sermon-notes-bot@users.noreply.github.com"
-          git add -A docs/data
+          git add -A docs/data/year
           if git diff --cached --quiet; then
             echo "변경 없음"
           else
-            git commit -m "데이터 갱신: 설교 정리 · 오늘의 말씀"
-            # 동기화가 도는 사이 main 에 다른 변경이 올라왔을 수 있으므로, 최신 내용 위에 다시 얹어서 올립니다 (최대 5번 시도)
+            git commit -m "Update reading data"
             for i in 1 2 3 4 5; do
               git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push && exit 0
               echo "push 재시도 ${i}/5"
               git rebase --abort 2>/dev/null || true
               sleep $((i * 3))
             done
-            echo "::error::데이터를 저장소에 올리지 못했습니다. 잠시 뒤 지금 동기화를 다시 눌러 주세요."
+            echo "::error::자료를 저장소에 올리지 못했습니다."
             exit 1
           fi

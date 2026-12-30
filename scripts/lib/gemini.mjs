@@ -1,0 +1,67 @@
+// Gemini 에 물어보고 JSON 으로 답을 받습니다
+export const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
+export const isGeminiModel = (m) => /^gemini-[\w.-]{2,60}$/.test(String(m || '').trim());
+const URL_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const RETRY = new Set([408, 429, 500, 502, 503, 504]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function readAnswer(data) {
+  const block = data?.promptFeedback?.blockReason;
+  if (block) throw new Error(`요청이 거절되었습니다 (${block})`);
+  const cand = data?.candidates?.[0];
+  const text = (cand?.content?.parts || []).filter((p) => p && !p.thought).map((p) => p.text || '').join('');
+  if (cand?.finishReason === 'MAX_TOKENS') throw new Error('응답이 길이 제한으로 잘렸습니다');
+  if (!text.trim()) throw new Error(`빈 응답입니다 (${cand?.finishReason || '이유 모름'})`);
+  const a = text.indexOf('{');
+  const b = text.lastIndexOf('}');
+  return JSON.parse(text.slice(a, b + 1));
+}
+
+/** ask(system, user) → JSON. 잠깐 막힌 것은 기다렸다 다시, 키 문제는 바로 알립니다 */
+export function createGemini(apiKey, model = GEMINI_DEFAULT_MODEL, { fetchImpl = fetch, wait = sleep, tries = 4 } = {}) {
+  let thinking = true;
+  async function once(system, user) {
+    const generationConfig = { maxOutputTokens: 65_536, responseMimeType: 'application/json' };
+    if (thinking) generationConfig.thinkingConfig = { thinkingLevel: 'medium' };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8 * 60_000);
+    let res;
+    try {
+      res = await fetchImpl(`${URL_BASE}/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig }),
+        signal: ctrl.signal,
+      });
+    } catch (e) {
+      throw Object.assign(new Error(e?.name === 'AbortError' ? '응답이 너무 오래 걸립니다' : `연결 오류 ${String(e?.message || e).slice(0, 100)}`), { status: 503 });
+    } finally {
+      clearTimeout(timer);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return readAnswer(data);
+    const msg = String(data?.error?.message || '').slice(0, 200);
+    if (res.status === 400 && thinking && /thinking/i.test(msg)) {
+      thinking = false; // 생각 깊이를 모르는 모델
+      return once(system, user);
+    }
+    throw Object.assign(new Error(`Gemini 응답 오류 (${res.status}) ${msg}`.trim()), { status: res.status, fatal: [401, 403, 404].includes(res.status) || /api[ _]key/i.test(msg) });
+  }
+  return {
+    model,
+    async ask(system, user) {
+      let last;
+      for (let i = 1; i <= tries; i++) {
+        try {
+          return await once(system, user);
+        } catch (e) {
+          last = e;
+          console.warn(`   ↻ Gemini 시도 ${i}/${tries}: ${String(e.message).slice(0, 180)}`);
+          if (e.fatal || i === tries) break;
+          await wait(RETRY.has(e.status) ? 15_000 * i : 1000);
+        }
+      }
+      throw last;
+    },
+  };
+}

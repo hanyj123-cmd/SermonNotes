@@ -1,6 +1,6 @@
 // 떠 있는 재생 창 (끌어서 옮기기 · 크기 조절) + YouTube 앱으로 열기
-// 설교 영상 · 찬양 · 묵상 음악 · 성경 낭독이 모두 이 창 하나에서 재생됩니다. 화면(주소)이 바뀌어도 창은 그대로 남아 계속 재생됩니다.
-// content.js 의 startPlayback 이 부릅니다. (h, ytEmbed, ytWatch, setYtOpenPref, toast 는 다른 파일의 함수)
+// 공동체성경읽기 · 새벽설교 · 기도 음악이 모두 이 창 하나에서 재생됩니다. 화면(주소)이 바뀌어도 창은 그대로 남아 계속 재생됩니다.
+// core.js 의 startPlayback 이 부릅니다. (h, ytEmbed, ytWatch, setYtOpenPref, toast 는 다른 파일의 함수)
 
 const FLOAT_KEY = 'sn-float';
 const FLOAT_MIN_W = 220;
@@ -109,7 +109,13 @@ function loadYtApi() {
   return ytApiPromise;
 }
 
-const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
+// 배속 1.0 ~ 2.0 (0.1씩). 고른 배속은 이 기기에 기억하고 다음 영상에도 이어집니다.
+const SPEEDS = Array.from({ length: 11 }, (_, i) => (10 + i) / 10);
+const SPEED_KEY = 'sn-speed';
+const savedSpeed = () => {
+  const v = Number(store.get(SPEED_KEY, 1));
+  return SPEEDS.includes(v) ? v : 1;
+};
 const fmtTime = (t) => {
   t = Math.max(0, Math.floor(t || 0));
   const hh = Math.floor(t / 3600);
@@ -137,14 +143,14 @@ function buildFloat() {
   const back15 = h('button', { class: 'fp-ctl', type: 'button', title: '15초 뒤로', 'aria-label': '15초 뒤로' }, icon('back15'));
   const playBtn = h('button', { class: 'fp-ctl fp-play', type: 'button', title: '재생/일시정지', 'aria-label': '재생' }, icon('play'));
   const fwd15 = h('button', { class: 'fp-ctl', type: 'button', title: '15초 앞으로', 'aria-label': '15초 앞으로' }, icon('fwd15'));
-  const speedBtn = h('button', { class: 'fp-ctl fp-speed', type: 'button', title: '재생 속도', 'aria-label': '재생 속도 1배' }, '1x');
+  const speedSel = h('select', { class: 'fp-ctl fp-speed', title: '재생 속도', 'aria-label': '재생 속도' }, SPEEDS.map((v) => h('option', { value: String(v), text: `${v.toFixed(1)}배` })));
   const muteBtn = h('button', { class: 'fp-ctl', type: 'button', title: '소리 끄기/켜기', 'aria-label': '소리 끄기' }, icon('volume'));
   const vol = h('input', { class: 'fp-vol', type: 'range', min: '0', max: '100', value: String(saved.vol ?? 100), step: '1', 'aria-label': '볼륨' });
   const controls = h(
     'div',
     { class: 'fp-controls' },
     h('div', { class: 'fp-row' }, seek, timeEl),
-    h('div', { class: 'fp-row' }, back15, playBtn, fwd15, speedBtn, h('span', { class: 'fp-volwrap' }, muteBtn, vol)),
+    h('div', { class: 'fp-row' }, back15, playBtn, fwd15, speedSel, h('span', { class: 'fp-volwrap' }, muteBtn, vol)),
   );
   // 광고가 나올 때: 켜 두면 재생 버튼이 이 창 대신 YouTube 앱(프리미엄 로그인)으로 바로 열립니다
   const adToggle = h('input', { class: 'yt-open-toggle', type: 'checkbox', id: 'fp-yt-open' });
@@ -155,7 +161,8 @@ function buildFloat() {
   const el = h('div', { class: 'float-player', role: 'dialog', 'aria-label': '재생 창' }, bar, body, controls, listBox, adRow, grip);
   el._st = st;
   el._els = { titleEl, link, body, controls, listBox };
-  el._speed = 1;
+  el._speed = savedSpeed();
+  speedSel.value = String(el._speed);
 
   const persist = () => saveFloatState({ x: st.x, y: st.y, w: st.w, vol: Number(vol.value) });
 
@@ -245,16 +252,12 @@ function buildFloat() {
     if (p.getPlayerState() === 1) p.pauseVideo();
     else p.playVideo();
   });
-  speedBtn.addEventListener('click', () => {
+  speedSel.addEventListener('change', () => {
+    el._speed = Number(speedSel.value) || 1;
+    store.set(SPEED_KEY, el._speed);
     const p = P();
-    el._speed = SPEEDS[(SPEEDS.indexOf(el._speed) + 1) % SPEEDS.length];
     if (p) p.setPlaybackRate(el._speed);
-    paintSpeed();
   });
-  const paintSpeed = () => {
-    speedBtn.textContent = `${el._speed}x`;
-    speedBtn.setAttribute('aria-label', `재생 속도 ${el._speed}배`);
-  };
   const paintVol = (muted) => {
     muteBtn.replaceChildren(icon(muted || Number(vol.value) === 0 ? 'mute' : 'volume'));
     muteBtn.setAttribute('aria-label', muted ? '소리 켜기' : '소리 끄기');
@@ -301,7 +304,6 @@ function buildFloat() {
     playBtn.replaceChildren(icon(playing ? 'pause' : 'play'));
     playBtn.setAttribute('aria-label', playing ? '일시정지' : '재생');
   };
-  el._paintSpeed = paintSpeed;
   el._paintVol = paintVol;
   el._timer = setInterval(tick, 500);
   return el;
@@ -355,14 +357,15 @@ function mountPlayer(id, title) {
               el._ccOff = el._vid;
               captionsOff(e.target);
             }
+            if (e.data === 0 && floatEl === el && el._onEnd) el._onEnd(el._vid);
             // 이어 듣기: 영상이 끝나면(0) 다음 영상을 같은 창에서 바로 재생
             if (e.data === 0 && floatEl === el && el._queue && el._queue.length) {
               const next = el._queue.shift();
-              openFloatPlayer(next.id, next.title, { queue: el._queue, playlist: el._list });
+              openFloatPlayer(next.id, next.title, { queue: el._queue, playlist: el._list, onEnd: el._onEnd });
               return;
             }
             el._paintPlay(e.data === 1 || e.data === 3);
-            if (e.data === 1) e.target.setPlaybackRate(el._speed); // 새 영상도 같은 배속으로
+            if (e.data === 1) e.target.setPlaybackRate(el._speed); // 유튜브는 새 영상을 부르면 1배로 돌아가서, 재생이 시작될 때마다 다시 맞춥니다
             el._tick();
           },
         },
@@ -378,7 +381,6 @@ function mountPlayer(id, title) {
     });
 }
 
-/** 떠 있는 창에서 재생합니다. 이미 열려 있으면 영상만 바꿉니다. queue: 끝나면 이어서 틀 [{ id, title }] */
 function paintFloatList(el) {
   const { listBox } = el._els;
   const list = el._list || [];
@@ -394,7 +396,7 @@ function paintFloatList(el) {
         h(
           'li',
           {},
-          h('button', { class: `fp-list-item${i === idx ? ' is-now' : ''}`, type: 'button', 'aria-current': i === idx ? 'true' : 'false', title: x.title, onclick: () => openFloatPlayer(x.id, x.title, { queue: list.slice(i + 1), playlist: list }) }, h('span', { class: 'fp-list-no', text: i === idx ? '▶' : String(i + 1) }), h('span', { class: 'fp-list-title', text: x.title })),
+          h('button', { class: `fp-list-item${i === idx ? ' is-now' : ''}`, type: 'button', 'aria-current': i === idx ? 'true' : 'false', title: x.title, onclick: () => openFloatPlayer(x.id, x.title, { queue: list.slice(i + 1), playlist: list, onEnd: el._onEnd }) }, h('span', { class: 'fp-list-no', text: i === idx ? '▶' : String(i + 1) }), h('span', { class: 'fp-list-title', text: x.title })),
         ),
       ),
     ),
@@ -403,7 +405,7 @@ function paintFloatList(el) {
 }
 
 /** 떠 있는 창에서 재생합니다. 이미 열려 있으면 영상만 바꿉니다. queue: 끝나면 이어서 틀 [{ id, title }] · playlist: 화면에 보여 줄 전체 재생 목록 */
-function openFloatPlayer(id, title, { queue = [], playlist = null } = {}) {
+function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null } = {}) {
   if (!ytId(id)) return;
   if (!floatEl) {
     floatEl = buildFloat();
@@ -412,6 +414,7 @@ function openFloatPlayer(id, title, { queue = [], playlist = null } = {}) {
   floatEl._queue = queue.filter((q) => ytId(q.id));
   floatEl._list = playlist ? playlist.filter((q) => ytId(q.id)) : [];
   const { titleEl, link } = floatEl._els;
+  floatEl._onEnd = onEnd; // 영상 하나가 끝날 때마다 부릅니다 (읽음 표시)
   floatEl._vid = id;
   titleEl.textContent = title || '재생 중';
   link.setAttribute('href', ytWatch(id));

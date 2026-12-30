@@ -1,14 +1,15 @@
 // 말씀결 게임 화면
-//   #/g            게임 홈 (내 캐릭터 · 오늘의 퀘스트 · 도장판 · 여정 · 가족 순위 미리보기)
+//   #/g            게임 홈 (내 캐릭터 · 오늘의 퀘스트 · 도장판 · 여정 · 순위 미리보기)
 //   #/g/journey    여정 (천로역정 순례길 · 전신갑주 · 시냇가에 심은 나무)
 //   #/g/closet     옷장 (갈아입기)
 //   #/g/shop       상점 (달란트로 구입)
-//   #/g/rank       가족 순위 · 내 이름과 칭호
-//   #/q/<영상ID>    말씀 퀘스트 (성경공부 퀴즈: 객관식 + 빈칸 타이핑)
-// 점수 계산은 서버(Apps Script)가 다시 합니다. 이 파일은 app.js 의 h(), toast(), notesCall(), auth, state, loadDetail() 과
+//   #/g/rank       이번 주 순위 · 내 이름과 칭호
+//   #/q/bible-YYYYMMDD  말씀 퀘스트 (그날 성경일독 퀴즈 10문제)
+// 점수 계산은 서버(Apps Script)가 다시 합니다. 이 파일은 core.js 의 h(), toast(), notesCall(), auth 와 year.js 의 하루 자료,
 // game-data.js(규칙·아이템), game-art.js(그림)를 씁니다.
 
 const GAME_LOOK_KEY = 'sn-game-look';
+const GAME_CACHE_KEY = 'sn-game-cache';
 let gameState = null; // 서버에서 받은 내 기록
 let gameStateAt = 0;
 
@@ -27,11 +28,8 @@ function rememberLook(look) {
     /* 저장하지 못해도 괜찮습니다 */
   }
 }
-// 지금 주소가 게임 화면인지 (#/ 첫 화면 · #/g…)
-const isGameHash = () => {
-  const k = location.hash.split('/')[1];
-  return !k || k === 'g';
-};
+// 지금 주소가 게임 화면인지 (#/g…)
+const isGameHash = () => location.hash.split('/')[1] === 'g';
 // 말씀 퀘스트를 마친 퀴즈 (이 기기). 퀴즈 문제·정답 목록은 퀘스트를 한 번 풀어 본 뒤에만 보여 줍니다 (미리 보기 방지).
 const QUEST_DONE_KEY = 'sn-quest-done';
 function questDoneMap() {
@@ -71,9 +69,15 @@ async function gameCall(action, payload = {}) {
     gameState = r.state;
     gameStateAt = Date.now();
     rememberLook(r.state.look);
+    if (auth.user) store.set(GAME_CACHE_KEY, { who: auth.user.email, state: r.state });
   }
   if (!r.ok && /알 수 없는 작업/.test(r.error || '')) r.error = 'Apps Script가 아직 옛 버전입니다. 새 Code.gs를 붙여 넣고 "배포 관리 → 새 버전"으로 다시 배포해 주세요.';
   return r;
+}
+/** 지난번에 받아 둔 내 기록을 먼저 씁니다 (서버 답이 오면 새것으로 바뀝니다) */
+function restoreGameCache() {
+  const c = store.get(GAME_CACHE_KEY, null);
+  if (auth.user && c && c.who === auth.user.email && c.state && !gameState) gameState = c.state;
 }
 async function ensureGameState(force = false) {
   if (!gameCanSave()) return null;
@@ -108,7 +112,7 @@ function progressBar(value, max, cls = '') {
 function confetti(host, n = 26) {
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const box = h('div', { class: 'gm-confetti', 'aria-hidden': 'true' });
-  const colors = ['#ecd492', '#c9a14a', '#f4e2a6', '#a3243a', '#fbf8f1', '#8f6b22'];
+  const colors = ['#f4d35e', '#6b8e23', '#ffb6c1', '#c9a400', '#fffacd', '#5c7c1c'];
   for (let i = 0; i < n; i++) {
     box.append(h('i', { style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-delay:${(Math.random() * 0.4).toFixed(2)}s;transform:rotate(${Math.round(Math.random() * 360)}deg)` }));
   }
@@ -168,7 +172,7 @@ function gameTabs(cur) {
   return h(
     'nav',
     { class: 'gm-tabs', 'aria-label': '말씀 게임 메뉴' },
-    GAME_TABS.map(([k, label, ic]) => h('a', { class: 'gm-tab', href: k === 'home' ? '#/' : `#/g/${k}`, 'aria-current': k === cur ? 'page' : false }, icon(ic), h('span', { text: label }))),
+    GAME_TABS.map(([k, label, ic]) => h('a', { class: 'gm-tab', href: k === 'home' ? '#/g' : `#/g/${k}`, 'aria-current': k === cur ? 'page' : false }, icon(ic), h('span', { text: label }))),
   );
 }
 function gameTopStats(st) {
@@ -186,8 +190,7 @@ async function renderGame(tab = 'home') {
   document.title = '말씀 게임 · 말씀결';
   if (!GAME_TABS.some(([k]) => k === tab)) tab = 'home';
   if (!gameCanSave()) {
-    app.replaceChildren(renderGameIntro());
-    if (tab === 'home') app.firstChild.after(h('div', { class: 'gm' }, renderDailyCard(null)));
+    app.replaceChildren(tab === 'plan' ? h('div', { class: 'gm' }, gameTabs('plan'), renderBiblePlan({ bible: [] })) : renderGameIntro());
     return;
   }
   app.replaceChildren(h('div', { class: 'gm' }, gameTabs(tab), h('p', { class: 'loading', text: '게임을 불러오는 중…' })));
@@ -223,10 +226,10 @@ function renderGameIntro() {
       'div',
       { class: 'gm-intro-text' },
       h('h1', { text: '말씀 게임' }),
-      h('p', { text: '오늘의 말씀과 주일 설교를 읽고 퀴즈를 풀면 도장과 달란트를 받아요. 매일 이어서 하면 더 많이 받고, 모은 달란트로 내 캐릭터를 꾸밀 수 있어요.' }),
-      h('ul', { class: 'gm-intro-list' }, h('li', {}, icon('stamp'), '하루 한 번 퀘스트를 마치면 도장 하나'), h('li', {}, icon('flame'), '연속으로 하면 달란트가 최대 2배'), h('li', {}, icon('map'), '천로역정 · 전신갑주 · 시냇가의 나무, 세 가지 여정'), h('li', {}, icon('trophy'), '가족끼리 이번 주 순위 겨루기')),
-      gameCanSave() ? null : h('p', { class: 'note-hint', text: typeof NOTES_ENABLED !== 'undefined' && NOTES_ENABLED ? '화면 위쪽에서 구글 로그인을 하면 시작할 수 있어요. 로그인하지 않아도 퀘스트는 연습으로 풀어 볼 수 있어요.' : '로그인 기능이 연결되면 점수를 저장할 수 있어요. 지금은 퀘스트를 연습으로만 풀 수 있어요.' }),
-      h('a', { class: 'btn primary', href: '#/r' }, '오늘의 말씀 읽기'),
+      h('p', { text: '성경일독을 읽고 퀴즈를 풀면 도장과 달란트를 받아요. 매일 이어서 하면 더 많이 받고, 모은 달란트로 내 캐릭터를 꾸밀 수 있어요.' }),
+      h('ul', { class: 'gm-intro-list' }, h('li', {}, icon('stamp'), '하루 한 번 퀘스트를 마치면 도장 하나'), h('li', {}, icon('flame'), '연속으로 하면 달란트가 최대 2배'), h('li', {}, icon('map'), '천로역정 · 전신갑주 · 시냇가의 나무, 세 가지 여정'), h('li', {}, icon('trophy'), '이번 주 순위 겨루기')),
+      gameCanSave() ? null : h('p', { class: 'note-hint', text: typeof NOTES_ENABLED !== 'undefined' && NOTES_ENABLED ? '구글로 로그인하면 시작할 수 있어요. 로그인하지 않아도 퀴즈는 풀어 볼 수 있어요.' : '로그인 기능이 연결되면 점수를 저장할 수 있어요. 지금은 퀘스트를 연습으로만 풀 수 있어요.' }),
+      h('div', { class: 'gm-row' }, h('button', { class: 'btn primary', type: 'button', onclick: openAccountSheet }, '로그인하고 시작'), h('a', { class: 'btn', href: '#/y' }, '오늘 말씀 읽기')),
     ),
   );
 }
@@ -236,8 +239,8 @@ function renderMaker(st) {
   const draft = { ...st.look };
   const preview = h('div', { class: 'gm-maker-art' });
   const draw = () => preview.replaceChildren(avatarNode(draft, { size: 210, mood: 'cheer' }));
-  const nick = h('input', { class: 'search', type: 'text', maxlength: '12', placeholder: '게임에서 쓸 이름 (예: 윤종, 엄마)', 'aria-label': '게임 이름' });
-  nick.value = st.nick || (auth.user && auth.user.name ? String(auth.user.name).split(' ')[0] : '');
+  const nick = h('input', { class: 'search', type: 'text', maxlength: '12', placeholder: '게임에서 쓸 이름 (순위에 보여요)', 'aria-label': '게임 이름' });
+  nick.value = st.nick || '';
   const pick = (slot, label, ids, labelOf) =>
     h(
       'div',
@@ -301,50 +304,36 @@ function renderMaker(st) {
 }
 
 /* ---------- 홈 ---------- */
-function quizSermons() {
-  return (state.sermons || []).filter((s) => (s.modes || []).includes('study'));
-}
-/* ---------- 성경말씀 퀘스트: 주일 설교(그 주) → 오늘의 말씀 → 지난 며칠 말씀 ---------- */
+/* ---------- 말씀 퀘스트: 오늘 성경일독 → 지난 며칠 ---------- */
 const dayDiff = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
 const shortDate = (d) => {
   const x = new Date(`${d}T12:00:00Z`);
   return `${x.getUTCMonth() + 1}/${x.getUTCDate()}`;
 };
 async function bibleQuestList(st) {
+  await loadYear();
   const today = st.today;
-  const sundays = quizSermons()
-    .filter((s) => s.category === 'sunday' && s.date && s.date <= today)
-    .sort((a, b) => b.date.localeCompare(a.date));
-  let days = [];
-  try {
-    days = (await loadDailyIndex()).filter((d) => d.complete && d.date <= today).sort((a, b) => b.date.localeCompare(a.date));
-  } catch {
-    days = [];
+  const out = [];
+  for (let i = 0; i < 7 && out.length < 4; i++) {
+    const d = addDays(today, -i);
+    if (!yearKeys(d) || !yearHasGuide(d)) continue;
+    if (i && st.quizzes[dailyIdOf(d)]) continue; // 지난 날은 아직 안 푼 것만
+    out.push({ id: dailyIdOf(d), kind: i ? `${shortDate(d)} 말씀` : '오늘 말씀', title: yearRef(d) });
   }
-  const sun = (s) => ({ id: s.id, kind: '주일 설교', title: s.title, when: formatDate(s.date) });
-  const day = (d) => ({ id: dailyIdOf(d.date), kind: d.date === today ? '오늘의 말씀' : `${shortDate(d.date)} 말씀`, title: d.refs, when: d.date === today ? '오늘' : shortDate(d.date) });
-  const list = [];
-  const thisWeek = sundays[0] && dayDiff(sundays[0].date, today) <= 6 ? sundays[0] : null;
-  if (thisWeek && !st.quizzes[thisWeek.id]) list.push(sun(thisWeek)); // 주일 설교가 있는 주에는 주일 말씀부터
-  const todayDay = days.find((d) => d.date === today) || days[0];
-  if (todayDay) list.push(day(todayDay));
-  if (thisWeek && st.quizzes[thisWeek.id]) list.push(sun(thisWeek));
-  days.filter((d) => d !== todayDay && dayDiff(d.date, today) <= 6 && !st.quizzes[dailyIdOf(d.date)]).slice(0, 2).forEach((d) => list.push(day(d)));
-  sundays.filter((s) => s !== thisWeek && !st.quizzes[s.id]).slice(0, 1).forEach((s) => list.push(sun(s)));
-  return list.slice(0, 5);
+  return out;
 }
 function renderBibleQuests(st) {
   const card = h(
     'section',
     { class: 'gm-card gm-quest' },
-    h('div', { class: 'gm-card-head' }, h('h2', {}, icon('star'), '성경말씀 퀘스트'), h('span', { class: 'gm-chip-soft', text: st.dailyLeft ? `점수 퀘스트 ${st.dailyLeft}개 남음` : '오늘 점수 퀘스트 완료 · 연습은 계속 OK' })),
-    h('p', { class: 'meta', text: '주일 설교와 매일 성경 읽기 본문으로 만든 퀴즈예요. 주일 설교가 올라온 주에는 주일 말씀부터, 그다음 오늘의 말씀으로 이어져요. 객관식과 빈칸(직접 입력)을 풀고 절반 이상 맞히면 오늘의 도장을 받아요.' }),
+    h('div', { class: 'gm-card-head' }, h('h2', {}, icon('star'), '말씀 퀘스트'), h('span', { class: 'gm-chip-soft', text: st.dailyLeft ? `점수 퀘스트 ${st.dailyLeft}개 남음` : '오늘 점수 퀘스트 완료 · 연습은 계속 OK' })),
+    h('p', { class: 'meta', text: '그날 성경일독 본문으로 만든 10문제예요. 절반 이상 맞히면 오늘의 도장을 받아요. 성경일독에서 퀴즈를 이미 풀었으면 여기에도 기록돼요.' }),
     h('p', { class: 'loading', text: '퀘스트를 고르는 중…' }),
   );
   bibleQuestList(st).then((list) => {
     const slot = card.lastChild;
     if (!list.length) {
-      slot.replaceWith(h('p', { class: 'empty', text: '아직 퀴즈가 준비된 말씀이 없어요. 오늘의 말씀이나 주일 설교가 정리되면 여기에 나타나요.' }));
+      slot.replaceWith(h('p', { class: 'empty', text: '오늘 퀴즈를 준비하고 있어요. 준비되면 여기에 나타나요.' }));
       return;
     }
     const first = list.find((q) => !st.quizzes[q.id]) || list[0];
@@ -375,7 +364,7 @@ function renderGameHome(st) {
   const lvStart = levelXp(st.level);
   const lvNext = levelXp(st.level + 1);
   const now = new Date(`${st.today}T12:00:00Z`);
-  const dateLabel = `${now.getUTCMonth() + 1}월 ${now.getUTCDate()}일 ${['일', '월', '화', '수', '목', '금', '토'][now.getUTCDay()]}요일`;
+  const dateLabel = `${now.getUTCMonth() + 1}월 ${now.getUTCDate()}일 ${DOW[now.getUTCDay()]}`;
   const stat = (label, value, cls = '') => h('div', { class: `gm-stat ${cls}` }, h('dt', { text: label }), h('dd', {}, value));
   const hero = h(
     'section',
@@ -389,13 +378,13 @@ function renderGameHome(st) {
       h('div', { class: 'gm-lvline' }, h('span', { class: 'gm-lv', text: `Lv.${st.level}` }), h('span', { class: 'gm-lv-title', text: st.title || st.levelTitle }), h('span', { class: 'gm-lv-next', text: `다음 레벨까지 ${Math.max(0, lvNext - st.xp)} XP` })),
       progressBar(st.xp - lvStart, lvNext - lvStart, 'gm-bar-gold'),
       h('dl', { class: 'gm-hero-stats' }, stat('달란트', coin(st.talents)), stat('연속 도장', [icon('flame'), `${st.streak}일`], st.streak ? 'fire' : ''), stat('이번 주', `${st.weekXp} XP`)),
-      st.mult > 1 ? h('p', { class: 'gm-mult' }, icon('flame'), `연속 ${st.streak}일 — 오늘 받는 달란트 ×${st.mult}`) : null,
+      st.mult > 1 ? h('p', { class: 'gm-mult' }, icon('flame'), `연속 ${st.streak}일이라 오늘은 달란트를 ${st.mult}배로 받아요`) : null,
     ),
   );
 
   const quest = renderBibleQuests(st);
 
-  return h('div', { class: 'gm-home' }, hero, renderDailyCard(st), quest, renderStampBoard(st), renderJourneyMini(st), renderBadges(st), renderBoardMini());
+  return h('div', { class: 'gm-home' }, hero, quest, renderStampBoard(st), renderJourneyMini(st), renderBadges(st), renderBoardMini());
 }
 
 function renderStampBoard(st) {
@@ -416,7 +405,7 @@ function renderStampBoard(st) {
     'section',
     { class: 'gm-card gm-stamps' },
     h('div', { class: 'gm-card-head' }, h('h2', {}, icon('stamp'), '도장판'), h('span', { class: 'meta', text: `최고 연속 ${st.best}일 · 안식 쿠폰 ${st.freeze}장` })),
-    h('div', { class: 'gm-week-labels' }, ['월', '화', '수', '목', '금', '토', '일'].map((d) => h('span', { text: d }))),
+    h('div', { class: 'gm-week-labels' }, ['월', '화', '수', '목', '금', '토', '주일'].map((d) => h('span', { text: d }))),
     h('div', { class: 'gm-days' }, cells),
     h('p', { class: 'gm-next-bonus' }, icon('gift'), st.streak ? `${toWeek}일 더 이어가면 7일 보너스 +${GAME_RULES.talent.week} 달란트` : '오늘 퀘스트로 연속 도장을 시작해 보세요'),
   );
@@ -457,7 +446,7 @@ function renderBadges(st) {
   );
 }
 function renderBoardMini() {
-  const box = h('section', { class: 'gm-card gm-board-mini' }, h('div', { class: 'gm-card-head' }, h('h2', {}, icon('trophy'), '이번 주 가족 순위'), h('a', { href: '#/g/rank', text: '전체 보기' })), h('p', { class: 'meta', text: '불러오는 중…' }));
+  const box = h('section', { class: 'gm-card gm-board-mini' }, h('div', { class: 'gm-card-head' }, h('h2', {}, icon('trophy'), '이번 주 순위'), h('a', { href: '#/g/rank', text: '전체 보기' })), h('p', { class: 'meta', text: '불러오는 중…' }));
   gameCall('game_board').then((r) => {
     if (!r.ok) return box.lastChild.replaceWith(h('p', { class: 'meta', text: r.error || '순위를 불러오지 못했습니다.' }));
     box.lastChild.replaceWith(boardList(r.players.slice(0, 4), true));
@@ -842,7 +831,7 @@ function boardList(players, compact = false, metric = 'weekXp') {
   );
 }
 function renderRank(st) {
-  const box = h('section', { class: 'gm-card' }, h('div', { class: 'gm-card-head' }, h('h2', {}, icon('trophy'), '이번 주 가족 순위'), h('span', { class: 'meta', text: '매주 월요일에 새로 시작해요' })));
+  const box = h('section', { class: 'gm-card' }, h('div', { class: 'gm-card-head' }, h('h2', {}, icon('trophy'), '이번 주 순위'), h('span', { class: 'meta', text: '매주 월요일에 새로 시작해요' })));
   // 겨루는 방식: 경험치(XP) 순위 · 퀘스트 점수 순위 (이번 주 처음 푼 퀘스트 점수의 합)
   let metric = 'weekXp';
   let players = null;
@@ -886,26 +875,21 @@ function renderRank(st) {
 
 /* ---------- 말씀 퀘스트 (퀴즈 풀기) ---------- */
 let questAbort = null;
-// 퀘스트에서 돌아갈 곳: 설교는 성경공부 화면, 오늘의 말씀은 그날 말씀 화면
-const questHome = (d) => (d.proverb ? `#/p/${d.proverb}/word` : d.daily ? `#/r/${d.date}/read` : `#/v/${encodeURIComponent(d.id)}/study`);
-const questHomeLabel = (d) => (d.daily ? '말씀으로 돌아가기' : '설교로 돌아가기');
+// 퀘스트에서 돌아갈 곳: 그날의 일독 메뉴
+const questHome = (d) => `#/y/${d.date}`;
+const questHomeLabel = () => '일독 메뉴로';
 async function renderQuest(id) {
   if (questAbort) questAbort();
   document.title = '말씀 퀘스트 · 말씀결';
   app.replaceChildren(h('div', { class: 'gm' }, h('p', { class: 'loading', text: '퀘스트를 준비하는 중…' })));
   let d;
   try {
-    const pch = typeof provChapterFromQuizId === 'function' ? provChapterFromQuizId(id) : 0;
-    const bdate = typeof dateOfDailyId === 'function' ? dateOfDailyId(id) : '';
-    if (pch) {
-      const pv = await loadProverb(pch);
-      if (!pv || !pv.quiz) throw new Error(`잠언 ${pch}장 퀴즈는 아직 준비 중이에요.`);
-      d = { id, daily: true, proverb: pch, category: 'proverbs', title: `잠언 ${pch}장`, date: localToday(), study: { quiz: pv.quiz } };
-    } else if (bdate) {
-      const daily = await loadDaily(bdate);
-      if (!daily) throw new Error('이 날의 말씀 퀴즈를 아직 찾지 못했어요.');
-      d = { id, daily: true, category: 'daily', title: daily.refs, date: bdate, study: { quiz: daily.quiz || {} } };
-    } else d = await loadDetail(id);
+    const date = dateOfDailyId(id);
+    if (!date) throw new Error('이 퀴즈는 더 이상 없어요.');
+    await loadYear();
+    const guide = await loadGuide(date);
+    if (!yearKeys(date) || !guide) throw new Error('이 날의 퀴즈는 아직 준비 중이에요.');
+    d = { id, daily: true, title: yearRef(date), date, study: { quiz: yearQuizForGame(guide) } };
   } catch (e) {
     app.replaceChildren(h('div', { class: 'gm' }, h('div', { class: 'empty' }, h('p', { text: String(e.message || e) }))));
     return;
@@ -924,13 +908,13 @@ async function renderQuest(id) {
   const items = mixQuestKinds(canon);
   const back = h('a', { class: 'back', href: questHome(d) }, icon('back'), questHomeLabel(d));
   if (!items.length) {
-    app.replaceChildren(back, h('div', { class: 'empty' }, h('p', { text: d.daily ? '이 날의 말씀 퀴즈는 아직 준비 중이에요.' : '이 설교에는 아직 퀴즈가 없어요.' })));
+    app.replaceChildren(back, h('div', { class: 'empty' }, h('p', { text: '이 날의 퀴즈는 아직 준비 중이에요.' })));
     return;
   }
   const already = !!(st && st.quizzes[d.id]);
   const capped = !!(st && !already && st.dailyLeft === 0);
   const practice = !st || already || capped;
-  const why = !gameCanSave() ? '로그인하지 않아 연습으로만 풀어요 (점수는 저장되지 않아요).' : !st ? '게임 기록을 불러오지 못해 연습으로 풀어요.' : already ? `이미 점수를 받은 퀘스트예요 (${st.quizzes[d.id].s}/${st.quizzes[d.id].t}). 다시 풀면 연습이지만, 절반 이상 맞히면 오늘 도장은 받을 수 있어요.` : capped ? `오늘 점수 퀘스트 2개를 모두 했어요. 지금은 연습이지만, 이 ${d.daily ? '퀴즈' : '설교'}는 내일 점수를 받을 수 있어요.` : '';
+  const why = !gameCanSave() ? '로그인하지 않아 연습으로만 풀어요 (점수는 저장되지 않아요).' : !st ? '게임 기록을 불러오지 못해 연습으로 풀어요.' : already ? `이미 점수를 받은 퀘스트예요 (${st.quizzes[d.id].s}/${st.quizzes[d.id].t}). 다시 풀면 연습이지만, 절반 이상 맞히면 오늘 도장은 받을 수 있어요.` : capped ? `오늘 점수 퀘스트 2개를 모두 했어요. 지금은 연습이지만, 이 퀴즈는 내일 점수를 받을 수 있어요.` : '';
 
   const nMc = (quiz.multiple_choice || []).length;
   const nFb = (quiz.fill_blank || []).length;
@@ -943,13 +927,13 @@ async function renderQuest(id) {
     h(
       'div',
       {},
-      h('p', { class: 'gm-kicker', text: d.proverb ? '잠언 묵상' : d.daily ? `오늘의 말씀 · ${dateLabel(d.date)}` : `${catLabel(d.category)} · ${formatDate(d.date)}` }),
+      h('p', { class: 'gm-kicker', text: dateLabel(d.date) }),
       h('h1', { text: d.title }),
       h('p', { class: 'meta', text: `객관식 ${nMc}문제${nFb ? ` · 빈칸 ${nFb}문제` : ''}${nWa ? ` · 단답식 ${nWa}문제` : ''}${nFb + nWa ? ` — 종류가 섞여 나와요 (${nFb && nWa ? '빈칸·단답식' : nFb ? '빈칸' : '단답식'}은 직접 입력, 글자 수가 보이고 띄어쓰기는 상관없어요)` : ''}${(quiz.multiple_choice || []).concat(quiz.word_answer || [], quiz.fill_blank || []).some((q) => q && q.hint) ? ' · 막히면 💡 힌트를 볼 수 있어요' : ''}` }),
-      h('p', { class: 'gm-rules' }, icon('flame'), ' 빨리 맞힐수록, 연속으로 맞힐수록 점수가 올라가요. 가족 순위에는 ', h('b', { text: '처음 푼 한 번' }), '의 점수가 올라가니 신중하게 도전하세요!'),
+      h('p', { class: 'gm-rules' }, icon('flame'), ' 빨리 맞힐수록, 연속으로 맞힐수록 점수가 올라가요. 순위에는 ', h('b', { text: '처음 푼 한 번' }), '의 점수가 올라가니 신중하게 도전하세요!'),
       h('div', { class: 'gm-qboard-slot' }),
       practice ? h('p', { class: 'gm-practice', text: why }) : h('p', { class: 'gm-stake' }, icon('star'), `모두 맞히면 최대 ${maxXp} XP · 달란트 ×${st.mult} (연속 ${st.streak}일)`),
-      h('div', { class: 'gm-row' }, h('button', { class: 'btn primary gm-big', type: 'button', onclick: () => play() }, '퀘스트 시작'), h('a', { class: 'btn', href: questHome(d) }, d.daily ? '먼저 말씀 읽기' : '먼저 공부하기')),
+      h('div', { class: 'gm-row' }, h('button', { class: 'btn primary gm-big', type: 'button', onclick: () => play() }, '퀘스트 시작'), h('a', { class: 'btn', href: questHome(d) }, '먼저 말씀 읽기')),
     ),
   );
   app.replaceChildren(h('div', { class: 'gm gm-questwrap' }, back, intro));
@@ -1005,7 +989,7 @@ async function renderQuest(id) {
       const card = h('section', { class: 'gm-qcard' }, h('div', { class: 'gm-qtags' }, h('span', { class: 'gm-chip-soft', text: it.kind === 'mc' ? '객관식' : it.kind === 'fb' ? '빈칸 채우기' : '단답식' }), lvl ? h('span', { class: `gm-chip-soft lv-${lvl}`, text: lvl }) : null), timer);
       timerFill.addEventListener('animationend', () => {
         timer.classList.add('out');
-        timerTxt.textContent = '속도 보너스 끝 — 그래도 맞히면 점수!';
+        timerTxt.textContent = '속도 보너스는 끝났지만, 맞히면 점수를 받아요';
       });
       const feedback = h('div', { class: 'gm-feedback', hidden: true });
       feedback.hidden = true;
@@ -1139,7 +1123,7 @@ async function renderQuest(id) {
   }
 }
 
-/* ---------- 이 퀘스트의 가족 순위 ---------- */
+/* ---------- 이 퀘스트의 순위 ---------- */
 const fmtSec = (ms) => {
   const t = Math.round(ms / 1000);
   return t >= 60 ? `${Math.floor(t / 60)}분 ${t % 60}초` : `${t}초`;
@@ -1161,7 +1145,7 @@ function questBoardList(players) {
     ),
   );
 }
-/** slot 안에 이 퀘스트의 가족 순위를 채웁니다. before = 풀기 전(도전 의욕용), 아니면 결과 화면 */
+/** slot 안에 이 퀘스트의 순위를 채웁니다. before = 풀기 전(도전 의욕용), 아니면 결과 화면 */
 async function fillQuestBoard(slot, id, { before = false, myScore = null } = {}) {
   if (!slot || !gameCanSave()) return;
   const r = await gameCall('game_quest_board', { video_id: id });
@@ -1178,7 +1162,7 @@ async function fillQuestBoard(slot, id, { before = false, myScore = null } = {})
   if (before) msg = mineIdx === 0 ? '지금은 내가 1등이에요! 아무도 못 넘게 지켜요.' : mineIdx > 0 ? `내 기록은 ${mineIdx + 1}위예요. 1등 ${top.name}님은 ${top.sc.toLocaleString('ko-KR')}점!` : `1등 ${top.name}님의 ${top.sc.toLocaleString('ko-KR')}점을 넘어 보세요!`;
   else if (mineIdx === 0) msg = list.length > 1 ? `🎉 이 퀘스트 1등! 2위 ${list[1].name}님과 ${(top.sc - list[1].sc).toLocaleString('ko-KR')}점 차이예요.` : '🎉 이 퀘스트의 첫 번째 기록이에요!';
   else if (mineIdx > 0) msg = `${mineIdx + 1}위예요. 1등 ${top.name}님까지 ${(top.sc - list[mineIdx].sc).toLocaleString('ko-KR')}점 남았어요.`;
-  slot.replaceChildren(h('div', { class: 'gm-qboard' }, h('div', { class: 'gm-qboard-head' }, icon('trophy'), h('b', { text: before ? '가족 기록' : '이 퀘스트 가족 순위' }), h('span', { class: 'meta', text: `${r.count}명 도전` })), msg ? h('p', { class: 'gm-qboard-msg', text: msg }) : null, questBoardList(list)));
+  slot.replaceChildren(h('div', { class: 'gm-qboard' }, h('div', { class: 'gm-qboard-head' }, icon('trophy'), h('b', { text: before ? '이 퀘스트 기록' : '이 퀘스트 순위' }), h('span', { class: 'meta', text: `${r.count}명 도전` })), msg ? h('p', { class: 'gm-qboard-msg', text: msg }) : null, questBoardList(list)));
 }
 
 function eventCard(ev) {
@@ -1249,8 +1233,8 @@ function mixQuestKinds(canon) {
 
 function renderResult({ d, items, correct, answers, hintsUsed = [], right, total, server, events, err, bestCombo, shell, score }) {
   const pct = right / total;
-  const grade = pct === 1 ? '만점! 말씀을 꼭 붙드셨네요' : pct >= 0.8 ? '훌륭해요!' : pct >= 0.5 ? '잘했어요! 오늘의 도장 조건 달성' : '조금 아쉬워요. 설교를 다시 보고 도전해 보세요';
-  const ring = svgNode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="150" height="150" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" stroke="#efe9da" stroke-width="9"/><circle cx="60" cy="60" r="50" fill="none" stroke="${pct >= 0.5 ? '#c9a14a' : '#b9a98a'}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(314 * pct).toFixed(1)} 314" transform="rotate(-90 60 60)" class="gm-ring"/></svg>`);
+  const grade = pct === 1 ? '만점! 말씀을 꼭 붙드셨네요' : pct >= 0.8 ? '훌륭해요!' : pct >= 0.5 ? '잘했어요! 오늘의 도장 조건 달성' : '조금 아쉬워요. 말씀을 다시 읽고 도전해 보세요';
+  const ring = svgNode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="150" height="150" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" stroke="var(--track)" stroke-width="9"/><circle cx="60" cy="60" r="50" fill="none" stroke="${pct >= 0.5 ? 'var(--gold)' : 'var(--muted)'}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(314 * pct).toFixed(1)} 314" transform="rotate(-90 60 60)" class="gm-ring"/></svg>`);
   const xpEl = h('b', { text: '0' });
   const talEl = h('b', { text: '0' });
   const head = h(
@@ -1264,10 +1248,10 @@ function renderResult({ d, items, correct, answers, hintsUsed = [], right, total
       bestCombo >= 3 ? h('p', { class: 'meta' }, icon('flame'), ` 최고 ${bestCombo}연속 정답`) : null,
       server && server.scored
         ? h('div', { class: 'gm-gains' }, h('span', { class: 'gm-gain xp' }, '+', xpEl, ' XP'), h('span', { class: 'gm-gain tal' }, icon('coin'), '+', talEl), server.mult > 1 ? h('span', { class: 'gm-chip-soft', text: `연속 보너스 ×${server.mult}` }) : null)
-        : h('p', { class: 'gm-practice', text: err ? `저장하지 못했어요: ${err}` : !gameCanSave() ? '연습 모드였어요. 로그인하면 점수와 도장이 저장돼요.' : server && server.already ? '이미 점수를 받은 퀘스트라 연습으로 기록했어요.' : server && server.capped ? '오늘 점수 퀘스트를 다 해서 연습으로 기록했어요. 이 설교는 내일 점수를 받을 수 있어요.' : '연습으로 기록했어요.' }),
+        : h('p', { class: 'gm-practice', text: err ? `저장하지 못했어요: ${err}` : !gameCanSave() ? '연습 모드였어요. 로그인하면 점수와 도장이 저장돼요.' : server && server.already ? '이미 점수를 받은 퀘스트라 연습으로 기록했어요.' : server && server.capped ? '오늘 점수 퀘스트를 다 해서 연습으로 기록했어요. 이 퀴즈는 내일 점수를 받을 수 있어요.' : '연습으로 기록했어요.' }),
     ),
   );
-  // 퀘스트 점수 카드: 등급 · 점수 · 보너스 내역 · 걸린 시간 · 가족 순위
+  // 퀘스트 점수 카드: 등급 · 점수 · 보너스 내역 · 걸린 시간 · 순위
   const sc = score || questScore(correct.map(Boolean), [], items.map((x) => x.kind));
   const grade2 = questGrade(sc.total, total);
   const scoreEl = h('b', { class: 'gm-sc-num', text: '0' });
@@ -1283,8 +1267,8 @@ function renderResult({ d, items, correct, answers, hintsUsed = [], right, total
       h('p', { class: 'gm-sc-line' }, scoreEl, h('span', { text: '점' })),
       h('ul', { class: 'gm-sc-break' }, rows.map(([k, v, ic]) => h('li', {}, h('span', { text: `${ic} ${k}` }), h('b', { text: `+${v.toLocaleString('ko-KR')}` })))),
       sc.ms ? h('p', { class: 'meta', text: `총 ${fmtSec(sc.ms)} · 평균 ${(sc.ms / total / 1000).toFixed(1)}초` }) : null,
-      counted ? h('p', { class: 'gm-sc-note', text: `가족 순위에는 처음 푼 기록(${counted.sc.toLocaleString('ko-KR')}점)이 올라가 있어요. 이번 점수는 연습이에요.` }) : null,
-      !gameCanSave() ? h('p', { class: 'gm-sc-note', text: '로그인하면 이 점수로 가족과 순위를 겨룰 수 있어요.' }) : null,
+      counted ? h('p', { class: 'gm-sc-note', text: `순위에는 처음 푼 기록(${counted.sc.toLocaleString('ko-KR')}점)이 올라가 있어요. 이번 점수는 연습이에요.` }) : null,
+      !gameCanSave() ? h('p', { class: 'gm-sc-note', text: '로그인하면 이 점수로 다른 분들과 순위를 겨룰 수 있어요.' }) : null,
     ),
     h('div', { class: 'gm-qboard-slot gm-sc-board' }),
   );
@@ -1320,7 +1304,7 @@ function renderResult({ d, items, correct, answers, hintsUsed = [], right, total
         ),
       )
     : null;
-  const actions = h('div', { class: 'gm-row gm-result-actions' }, h('a', { class: 'btn primary gm-big', href: '#/' }, '게임 홈으로'), h('a', { class: 'btn', href: questHome(d) }, questHomeLabel(d)), h('a', { class: 'btn', href: `#/q/${encodeURIComponent(d.id)}`, onclick: (e) => (e.preventDefault(), renderQuest(d.id)) }, '다시 풀기'));
+  const actions = h('div', { class: 'gm-row gm-result-actions' }, h('a', { class: 'btn primary gm-big', href: '#/g' }, '게임 홈으로'), h('a', { class: 'btn', href: questHome(d) }, questHomeLabel(d)), h('a', { class: 'btn', href: `#/q/${encodeURIComponent(d.id)}`, onclick: (e) => (e.preventDefault(), renderQuest(d.id)) }, '다시 풀기'));
   const page = h('div', { class: 'gm gm-questwrap' }, head, scoreCard, evBox, review, actions);
   shell.replaceWith(page);
   app.replaceChildren(page);
@@ -1333,33 +1317,66 @@ function renderResult({ d, items, correct, answers, hintsUsed = [], right, total
   else if (events.some((e) => e.type === 'stamp')) confetti(head, 16);
 }
 
-/* ---------- 묵상 퀘스트 (QT 묵상 화면의 버튼) ---------- */
-function gameReflectButton(videoId, notes) {
-  if (!gameCanSave()) return null;
-  const done = gameState && gameState.reflects && gameState.reflects[videoId];
-  const btn = h('button', { class: 'btn primary gm-reflect', type: 'button', disabled: !!done }, icon('stamp'), done ? '묵상 퀘스트 완료' : '묵상 퀘스트 완료하기');
-  const out = h('p', { class: 'meta', role: 'status' });
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    out.textContent = '확인하는 중…';
-    try {
-      if (notes && notes.flush) await notes.flush();
-    } catch {
-      /* 저장은 아래 확인에서 다시 걸러집니다 */
+/* ---------- 성경일독표 ---------- */
+function renderBiblePlan(st) {
+  const read = new Set(st.bible || []);
+  const count = (from, to) => BIBLE_BOOKS.slice(from, to).reduce((n, [bid, , chs]) => n + Array.from({ length: chs }, (_, i) => read.has(chapterKey(bid, i + 1))).filter(Boolean).length, 0);
+  const ot = count(0, 39);
+  const nt = count(39, 66);
+  const total = ot + nt;
+  const pct = (n, of) => (of ? Math.floor((n / of) * 1000) / 10 : 0);
+  const ring = (n, of, size, label) => {
+    const r = size / 2 - 7;
+    const c = 2 * Math.PI * r;
+    return svgNode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="${label} ${pct(n, of)}%"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="7"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--gold)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${((c * n) / of).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`);
+  };
+  const canEdit = !!gameCanSave();
+  const summary = h(
+    'section',
+    { class: 'gm-card bp-summary' },
+    h('div', { class: 'bp-ring' }, ring(total, BIBLE_TOTAL, 150, '성경 전체'), h('div', { class: 'bp-ring-text' }, h('b', { text: `${pct(total, BIBLE_TOTAL)}%` }), h('span', { text: `${total} / ${BIBLE_TOTAL}장` }))),
+    h(
+      'div',
+      { class: 'bp-sum-info' },
+      h('h1', { text: '성경일독표' }),
+      h('p', { class: 'meta', text: canEdit ? '성경일독으로 하루 본문을 다 읽으면 그날 장들이 저절로 체크돼요. 다른 곳에서 읽은 장은 칸을 눌러 직접 체크할 수 있어요.' : '구글 로그인을 하면 읽은 장이 기록되고 직접 체크할 수 있어요.' }),
+      h('div', { class: 'bp-testaments' }, h('div', {}, h('span', { text: '구약' }), h('b', { text: `${ot} / 929` }), progressBar(ot, 929, 'gm-bar-gold')), h('div', {}, h('span', { text: '신약' }), h('b', { text: `${nt} / 260` }), progressBar(nt, 260, 'gm-bar-gold'))),
+    ),
+  );
+  const bookCard = ([bid, name, chs, short]) => {
+    const done = Array.from({ length: chs }, (_, i) => read.has(chapterKey(bid, i + 1))).filter(Boolean).length;
+    const countEl = h('span', { class: 'bp-count', text: `${done} / ${chs}` });
+    const card = h('article', { class: `bp-book${done === chs ? ' full' : ''}` });
+    const cells = h('div', { class: 'bp-cells' });
+    for (let ch = 1; ch <= chs; ch++) {
+      const key = chapterKey(bid, ch);
+      const cell = h('button', { class: `bp-cell${read.has(key) ? ' on' : ''}`, type: 'button', 'aria-pressed': String(read.has(key)), title: `${name} ${ch}장`, disabled: !canEdit, text: String(ch) });
+      cell.addEventListener('click', async () => {
+        const on = !read.has(key);
+        on ? read.add(key) : read.delete(key);
+        cell.classList.toggle('on', on);
+        cell.setAttribute('aria-pressed', String(on));
+        const now = Array.from({ length: chs }, (_, i) => read.has(chapterKey(bid, i + 1))).filter(Boolean).length;
+        countEl.textContent = `${now} / ${chs}`;
+        card.classList.toggle('full', now === chs);
+        const r = await gameCall('game_chapter', { key, on });
+        if (!r.ok) {
+          on ? read.delete(key) : read.add(key);
+          cell.classList.toggle('on', !on);
+          cell.setAttribute('aria-pressed', String(!on));
+          toast(r.error || '저장하지 못했어요.', 3000);
+        }
+      });
+      cells.append(cell);
     }
-    const r = await gameCall('game_reflect', { video_id: videoId });
-    if (!r.ok) {
-      out.textContent = r.error || '완료하지 못했습니다.';
-      btn.disabled = false;
-      return;
-    }
-    if (r.result.already) {
-      out.textContent = '이 설교의 묵상 퀘스트는 이미 완료했어요.';
-      return;
-    }
-    btn.replaceChildren(icon('stamp'), '묵상 퀘스트 완료');
-    out.replaceChildren(h('span', { text: `+${r.result.xp} XP · +${r.result.talents} 달란트${r.result.stamped ? ' · 오늘의 도장 쾅!' : ''} ` }), h('a', { href: '#/', text: '게임 홈 보기' }));
-    if (r.result.stamped) confetti(btn.parentElement, 16);
-  });
-  return h('div', { class: 'gm-reflect-box' }, h('p', { class: 'meta', text: '묵상 질문에 내 답을 적고 이 버튼을 누르면 경험치와 달란트를 받아요 (설교마다 한 번, 오늘의 도장도 받아요).' }), btn, out);
+    card.append(h('div', { class: 'bp-book-head' }, h('h3', {}, name, h('span', { class: 'bp-short', text: short })), countEl), cells);
+    return card;
+  };
+  return h(
+    'div',
+    { class: 'bp' },
+    summary,
+    h('section', { class: 'bp-section' }, h('h2', { class: 'bp-title' }, '구약', h('span', { text: '39권' })), h('div', { class: 'bp-grid' }, BIBLE_BOOKS.slice(0, 39).map(bookCard))),
+    h('section', { class: 'bp-section' }, h('h2', { class: 'bp-title' }, '신약', h('span', { text: '27권' })), h('div', { class: 'bp-grid' }, BIBLE_BOOKS.slice(39).map(bookCard))),
+  );
 }
