@@ -88,7 +88,7 @@ function createMarks(videoId, root) {
   const isUnit = (el) => el.matches(MARK_UNIT_SEL) && !el.querySelector(MARK_UNIT_SEL) && el.textContent.trim().length > 0;
   const units = () => [...root.querySelectorAll(MARK_UNIT_SEL)].filter(isUnit);
   const keyOf = (u) => {
-    if (!u.dataset.mkKey) u.dataset.mkKey = markHash(u.textContent);
+    if (!u.dataset.mkKey) u.dataset.mkKey = markHash(`${(u.closest('[data-v]') || { dataset: { v: '' } }).dataset.v}|${u.textContent}`);
     return u.dataset.mkKey;
   };
   // (node, offset) 지점이 문단 첫 글자부터 몇 번째 글자인지

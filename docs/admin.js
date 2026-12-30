@@ -75,7 +75,9 @@ function admLogin() {
 }
 
 /* ---------- 오늘 상태 ---------- */
-function admToday() {
+async function admToday() {
+  await loadLife().catch(() => null);
+  const life = await fetch(`data/life/index.json?t=${Date.now()}`).then((r) => r.json()).catch(() => ({ days: [], left: 0, error: '' }));
   const t = localToday();
   const ai = Y.index.ai || {};
   const days = Array.from({ length: 11 }, (_, i) => addDays(t, i)).filter((d) => yearKeys(d));
@@ -103,7 +105,18 @@ function admToday() {
       ),
       missing.length ? admButton(`빠진 ${missing.length}일 만들기`, make(missing, false), 'btn primary big') : null,
     ),
-    h('section', {}, h('h2', { text: '앞으로 열흘' }), h('ul', { class: 'adm-list' }, days.map((d) => h('li', {}, h('div', {}, h('strong', { text: dateLabel(d) }), h('span', { class: 'meta', text: yearRef(d) })), h('span', { class: `adm-state${yearHasGuide(d) ? '' : ' no'}`, text: yearHasGuide(d) ? '준비됨' : '없음' }), yearHasGuide(d) ? h('a', { class: 'btn', href: `#/admin/edit/${d}` }, '고치기') : admButton('만들기', make([d], false)))))),
+    L.plan
+      ? h('section', {}, h('h2', { text: '생명의 삶 묵상' }), life.error ? h('p', { class: 'notice alert', text: `지난번에 만들지 못한 것이 있어요. ${life.error}` }) : null, h('p', { class: 'meta', text: `묵상 ${life.days.length}일이 준비됐어요. 본문표는 ${dateLabel(L.plan.last)}까지 있어요.${life.left ? ` 묵상과 주석 ${life.left}개는 다음 실행 때 이어서 만들어요.` : ''}` }), h('ul', { class: 'adm-list' }, days.filter((d) => L.plan.days[d]).map((d) => {
+          const on = life.days.includes(d);
+          const go = (force) => async () => {
+            if (force && !confirm(`${dateLabel(d)} 묵상을 지우고 새로 만들까요?`)) return;
+            await admPost('sync_run', { life: true, daily: true, dates: [d], force, daily_force: force });
+            toast('만들기 시작했어요. 2~3분쯤 걸려요.', 3500);
+          };
+          return h('li', {}, h('div', {}, h('strong', { text: dateLabel(d) }), h('span', { class: 'meta', text: lifeRef(d) })), h('span', { class: `adm-state${on ? '' : ' no'}`, text: on ? '준비됨' : '없음' }), on ? (admInfo.old ? null : admButton('다시 만들기', go(true))) : admButton('만들기', go(false)));
+        })))
+      : null,
+    h('section', {}, h('h2', { text: '성경일독, 앞으로 열흘' }), h('ul', { class: 'adm-list' }, days.map((d) => h('li', {}, h('div', {}, h('strong', { text: dateLabel(d) }), h('span', { class: 'meta', text: yearRef(d) })), h('span', { class: `adm-state${yearHasGuide(d) ? '' : ' no'}`, text: yearHasGuide(d) ? '준비됨' : '없음' }), yearHasGuide(d) ? h('a', { class: 'btn', href: `#/admin/edit/${d}` }, '고치기') : admButton('만들기', make([d], false)))))),
   );
 }
 

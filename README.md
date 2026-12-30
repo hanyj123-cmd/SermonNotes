@@ -3,8 +3,9 @@
 2027년 성경일독과 말씀 게임. https://hanyj123-cmd.github.io/SermonNotes/
 
 - `docs/` 사이트 (GitHub Pages, 빌드 없음)
-  - `core.js` 공통 부품 · `app.js` 화면 길잡이 · `year.js` 성경일독 · `game*.js` 말씀 게임 · `float.js` 떠 있는 재생창 · `admin.js` 관리 · `sw.js` 알림
+  - `core.js` 공통 부품 · `app.js` 화면 길잡이 · `year.js` 성경일독 · `life.js` 생명의 삶 묵상 · `reader.js` 본문과 주석 · `marks.js` 형광펜 · `notes.js` 노트 · `game*.js` 말씀 게임 · `float.js` 떠 있는 재생창 · `admin.js` 관리 · `sw.js` 알림
   - `data/year/` 본문표 `schedule.json`, 책 소개 `books.json`, 장별 음원 `videos.json`, 설정과 설교 `index.json`, 날마다의 설명 · 퀴즈 · 질문 `g/`
+  - `data/life/` 묵상 본문표와 날마다의 묵상, `data/comm/` 장별 주석 (매튜 헨리 영어 원문 `scripts/mhenry` 에서 새로 옮김)
 - `apps-script/Code.gs` 저장 서버 (구글 시트의 Apps Script 에 붙여 넣고 새 버전으로 배포)
 - `scripts/sync.mjs` 날마다 자료 준비 (GitHub Actions `sync.yml`): Gemini 로 만들기 → 정답을 감추고 다시 풀어 확인 → 시트에 저장 → `docs/data/year` 로 내보내기
 - 성경 본문은 저장하지 않고 교회 성경 서버에서 바로 가져옵니다.
