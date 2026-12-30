@@ -245,6 +245,19 @@ function parseText(j) {
 }
 
 /* ---------- 듣기 ---------- */
+/** 곧 누를 만한 영상으로 재생기를 미리 준비 (사파리만. float.js) */
+async function warmVideos(kind, arg) {
+  try {
+    await loadYear();
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') ? arg : localToday();
+    if (kind === 'l') await loadLife().catch(() => {});
+    const life = kind === 'l' && lifeVideo(date);
+    const keys = yearKeys(date);
+    warmFloat(life ? life.id : keys ? Y.videos[firstUnread(date)] || Y.videos[keys[0]] : '');
+  } catch {
+    /* 미리 준비하지 못하면 누를 때 만듭니다 */
+  }
+}
 /** 그날 본문을 from 장부터 이어서. 한 장이 끝나면 읽음 표시 */
 function playChapters(date, from) {
   const keys = yearKeys(date);

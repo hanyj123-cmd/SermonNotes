@@ -22,7 +22,7 @@ function h(tag, attrs = {}, ...children) {
 /* ---------- 날짜 (모두 토론토 기준) ---------- */
 const TZ = 'America/Toronto';
 /** 사이트 버전. index.html 의 ?v= 와 같게 올립니다 */
-const VERSION = '12.6';
+const VERSION = '12.7';
 /** 맨 밑 줄: 버전과 마지막으로 새로 올라온 때 (GitHub 이 사이트를 올릴 때마다 바뀝니다. 새 묵상이나 설명이 올라와도 바뀌어요) */
 function versionLine() {
   const at = new Date(document.lastModified);

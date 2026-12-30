@@ -26,6 +26,7 @@ function route() {
   document.body.classList.toggle('in-step', /^[yl]$/.test(kind) && /^(guide|read|help|quiz|think|pray)$/.test(arg2 || ''));
   document.body.classList.toggle('in-quest', kind === 'q');
   drawNav(kind);
+  if (/^[yl]?$/.test(kind)) setTimeout(() => warmVideos(kind, arg), 700);
   if (!kind) return renderHome();
   if (kind === 'y') return renderYear(...[arg, arg2, arg3].map((x) => (x ? decodeURIComponent(x) : x)));
   if (kind === 'l') return renderLife(...[arg, arg2].map((x) => (x ? decodeURIComponent(x) : x)));

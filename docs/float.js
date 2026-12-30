@@ -112,6 +112,7 @@ function buildFloat() {
   outBtn.addEventListener('click', () => (aim(), pauseFloat()));
   const bar = h('div', { class: 'fp-bar', title: '끌어서 옮기기' }, h('span', { class: 'fp-grip', 'aria-hidden': 'true' }, icon('grip')), titleEl, outBtn, closeBtn);
   const body = h('div', { class: 'fp-body' });
+  const hint = h('p', { class: 'fp-hint', role: 'status', hidden: true, text: '영상이 저절로 나오지 않으면 위 화면을 한 번 눌러 주세요. 다음 영상부터는 바로 나와요.' });
 
   // 조절 막대: 진행 막대 / 뒤로 15초 · 재생 · 앞으로 15초 · 배속 · 볼륨
   const seek = h('input', { class: 'fp-seek', type: 'range', min: '0', max: '1000', value: '0', step: '1', 'aria-label': '재생 위치' });
@@ -131,9 +132,9 @@ function buildFloat() {
   // 재생 목록 (전체 이어 듣기): 지금 재생 중인 영상이 표시되고, 누르면 그 영상으로 이동합니다
   const listBox = h('details', { class: 'fp-list', open: true, hidden: true });
   const grip = h('div', { class: 'fp-resize', title: '끌어서 크기 조절', 'aria-hidden': 'true' });
-  const el = h('div', { class: 'float-player', role: 'dialog', 'aria-label': '재생 창' }, bar, body, controls, listBox, grip);
+  const el = h('div', { class: 'float-player', role: 'dialog', 'aria-label': '재생 창' }, bar, body, hint, controls, listBox, grip);
   el._st = st;
-  el._els = { titleEl, body, controls, listBox };
+  el._els = { titleEl, body, controls, listBox, hint };
   el._aim = aim;
   el._speed = savedSpeed();
   speedSel.value = String(el._speed);
@@ -188,7 +189,7 @@ function buildFloat() {
   });
   closeBtn.addEventListener('click', closeFloatPlayer);
   // 조절 버튼 → 재생기
-  const P = () => (el._player && el._player.getPlayerState ? el._player : null);
+  const P = () => (el._ready ? el._player : null);
   const jump = (sec) => {
     const p = P();
     if (!p) return;
@@ -244,7 +245,7 @@ function buildFloat() {
   });
   function tick() {
     const p = P();
-    if (!p || seeking) return;
+    if (!p || seeking || !el._open) return;
     const d = p.getDuration() || 0;
     const t = p.getCurrentTime() || 0;
     seek.value = d ? String(Math.round((t / d) * 1000)) : '0';
@@ -277,43 +278,69 @@ function captionsOff(player) {
   setTimeout(off, 1500);
 }
 
+/* 자동 재생 — 사파리(아이패드 · 아이폰)는 「누른 그 순간」에 부른 재생만 허락합니다. 그래서
+   ① 화면이 뜨면 재생기를 보이지 않게 미리 만들어 두고(warmFloat) ② 단추를 누르면 기다리지 않고 바로 재생을 부르고
+   ③ 창을 닫아도 재생기는 없애지 않고 치워 둡니다(parkFloat). 한 번 재생된 재생기는 다음 영상부터 저절로 나옵니다.
+   그래도 막히면 영상 아래에 「한 번 눌러 주세요」를 보여 줍니다(fp-hint). */
+
+/** 준비된 재생기로 바로 재생 (누른 순간에 곧장 불러야 하므로 기다리는 일이 없어야 함) */
+function playNow(el, id, start) {
+  const p = el._player;
+  if (el._cued === id && !start) p.playVideo();
+  else p.loadVideoById(start ? { videoId: id, startSeconds: start } : id);
+  el._cued = null;
+}
 /** 재생기 API로 영상을 띄웁니다. API를 못 쓰면 일반 퍼가기 화면으로 대신합니다(조절 막대는 숨김). */
 function mountPlayer(id, title, start = 0) {
   const el = floatEl;
+  el._start = start;
+  el._els.controls.hidden = false;
+  watchStart(el);
+  if (el._ready) return playNow(el, id, start);
+  if (el._making) return; // 만드는 중: 준비되면(onReady) 지금 고른 영상을 재생합니다
+  makePlayer(el, id, start, true);
+}
+function makePlayer(el, id, start, play) {
   const { body, controls } = el._els;
-  controls.hidden = false;
-  if (el._player && el._player.loadVideoById) {
-    el._player.loadVideoById(id);
-    return;
-  }
   const holder = h('div', { class: 'fp-holder' });
   body.replaceChildren(holder);
+  el._making = true;
+  if (!play) el._cued = id;
   loadYtApi()
     .then((YT) => {
-      if (floatEl !== el || el._vid !== id || !holder.isConnected) return;
+      if (floatEl !== el || !holder.isConnected) return;
+      const first = el._open ? el._vid : id;
       el._player = new YT.Player(holder, {
-        videoId: id,
+        videoId: first,
         width: '100%',
         height: '100%',
-        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1, ...(start ? { start } : {}) },
+        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: el._open ? 1 : 0, ...(el._open && el._start ? { start: el._start } : {}) },
         events: {
           onReady: (e) => {
+            if (floatEl !== el) return;
+            el._ready = true;
             const vol = el.querySelector('.fp-vol');
             e.target.setVolume(Number(vol.value));
-            e.target.setPlaybackRate(el._speed);
-            e.target.playVideo();
-            captionsOff(e.target);
             el._paintVol(false);
+            if (!el._open) return;
+            e.target.setPlaybackRate(el._speed);
+            if (first === el._vid) e.target.playVideo();
+            else playNow(el, el._vid, el._start);
+            el._cued = null;
+            captionsOff(e.target);
           },
+          onAutoplayBlocked: () => floatEl === el && el._open && hintTap(el, true),
           onStateChange: (e) => {
+            if (floatEl !== el || !el._open) return; // 치워 둔 재생기
+            if (e.data === 1) hintTap(el, false);
             // 영상마다 처음 재생될 때 한 번 자막(CC)을 끕니다 (계정 설정으로 자동 켜지는 경우까지). 그 뒤에 직접 켜면 그대로 둡니다.
             if (e.data === 1 && el._ccOff !== el._vid) {
               el._ccOff = el._vid;
               captionsOff(e.target);
             }
-            if (e.data === 0 && floatEl === el && el._onEnd) el._onEnd(el._vid);
+            if (e.data === 0 && el._onEnd) el._onEnd(el._vid);
             // 이어 듣기: 영상이 끝나면(0) 다음 영상을 같은 창에서 바로 재생
-            if (e.data === 0 && floatEl === el && el._queue && el._queue.length) {
+            if (e.data === 0 && el._queue && el._queue.length) {
               const next = el._queue.shift();
               openFloatPlayer(next.id, next.title, { queue: el._queue, playlist: el._list, onEnd: el._onEnd });
               return;
@@ -325,14 +352,51 @@ function mountPlayer(id, title, start = 0) {
         },
       });
       const frame = body.querySelector('iframe');
-      if (frame) frame.setAttribute('title', title || '유튜브 영상');
+      if (frame) frame.setAttribute('title', '유튜브 영상');
     })
     .catch(() => {
-      if (floatEl !== el || el._vid !== id) return;
+      if (floatEl !== el) return;
+      el._making = false;
+      if (!el._open) return dropFloat(); // 미리 만들기만 실패: 누를 때 다시
+      hintTap(el, false);
       controls.hidden = true; // 조절 기능 없이 기본 재생
-      body.replaceChildren(embedPlayer(id, title));
+      body.replaceChildren(embedPlayer(el._vid, el._els.titleEl.textContent));
       fitFloat(el, el._st);
     });
+}
+/** 저절로 시작하지 않으면 안내를 보입니다 */
+function hintTap(el, on) {
+  if (el._els.hint.hidden === !on) return;
+  el._els.hint.hidden = !on;
+  fitFloat(el, el._st);
+}
+function watchStart(el) {
+  clearTimeout(el._watch);
+  hintTap(el, false);
+  let left = 8;
+  const look = () => {
+    if (floatEl !== el || !el._open || el._els.controls.hidden) return;
+    const s = el._ready ? el._player.getPlayerState() : 3;
+    if (s === 1) return;
+    if (s !== 3 || --left <= 0) return hintTap(el, true); // 3 = 불러오는 중
+    el._watch = setTimeout(look, 1000);
+  };
+  el._watch = setTimeout(look, 2500);
+}
+const isSafari = () => isIos() || (/Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(navigator.userAgent));
+/** 사파리에서 재생기를 보이지 않게 미리 준비합니다. id = 가장 누를 만한 영상 */
+function warmFloat(id) {
+  if (!isSafari() || floatEl || !ytId(id)) return;
+  floatEl = buildFloat();
+  floatEl._open = false;
+  parkFloat(floatEl);
+  document.body.append(floatEl);
+  makePlayer(floatEl, id, 0, false);
+}
+/** 보이지 않게 치워 두기 */
+function parkFloat(el) {
+  el.classList.add('is-parked');
+  el.inert = true;
 }
 
 function paintFloatList(el) {
@@ -365,6 +429,9 @@ function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null,
     floatEl = buildFloat();
     document.body.append(floatEl);
   }
+  floatEl._open = true;
+  floatEl.inert = false;
+  floatEl.classList.remove('is-parked');
   floatEl._queue = queue.filter((q) => ytId(q.id));
   floatEl._list = playlist ? playlist.filter((q) => ytId(q.id)) : [];
   const { titleEl } = floatEl._els;
@@ -374,7 +441,6 @@ function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null,
   mountPlayer(id, title, start);
   keepFloat(start);
   floatEl._aim();
-  floatEl.hidden = false;
   paintFloatList(floatEl);
   fitFloat(floatEl, floatEl._st); // 화면에 붙인 뒤 실제 높이로 위치를 맞춥니다
 }
@@ -382,7 +448,7 @@ function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null,
 /** 듣던 영상과 자리를 이 탭에 적어 둡니다 (닫으면 지웁니다) */
 const FLOAT_NOW = 'sn-float-now';
 function keepFloat(t) {
-  if (!floatEl) return;
+  if (!floatEl || !floatEl._open) return;
   floatEl._kept = t;
   try {
     sessionStorage.setItem(FLOAT_NOW, JSON.stringify({ id: floatEl._vid, title: floatEl._els.titleEl.textContent, t: Math.floor(t), list: (floatEl._list || []).map(({ id, title }) => ({ id, title })) }));
@@ -394,7 +460,7 @@ function keepFloat(t) {
 function restoreFloat() {
   try {
     const x = JSON.parse(sessionStorage.getItem(FLOAT_NOW) || 'null');
-    if (!x || !ytId(x.id) || floatEl) return;
+    if (!x || !ytId(x.id) || (floatEl && floatEl._open)) return;
     const list = Array.isArray(x.list) ? x.list : [];
     const at = list.findIndex((y) => y.id === x.id);
     openFloatPlayer(x.id, String(x.title || ''), { playlist: list, queue: at < 0 ? [] : list.slice(at + 1), start: Math.max(0, Math.floor(x.t) || 0) });
@@ -412,22 +478,38 @@ function pauseFloat() {
   }
 }
 function closeFloatPlayer() {
-  if (!floatEl) return;
+  if (!floatEl || !floatEl._open) return;
   try {
     sessionStorage.removeItem(FLOAT_NOW);
   } catch {
     /* 저장 불가 환경 */
   }
-  clearInterval(floatEl._timer);
+  if (!floatEl._ready) return dropFloat();
+  const el = floatEl;
+  el._open = false;
+  el._queue = [];
+  el._onEnd = null;
+  clearTimeout(el._watch);
+  hintTap(el, false);
+  el._player.stopVideo(); // 멈추되 재생기는 남겨 둡니다 (다음 영상이 저절로 나오게)
+  el._paintPlay(false);
+  parkFloat(el);
+}
+/** 재생기까지 모두 없앱니다 */
+function dropFloat() {
+  const el = floatEl;
+  if (!el) return;
+  floatEl = null;
+  clearInterval(el._timer);
+  clearTimeout(el._watch);
   try {
-    if (floatEl._player && floatEl._player.destroy) floatEl._player.destroy();
+    if (el._player && el._player.destroy) el._player.destroy();
   } catch {
     /* 이미 정리됨 */
   }
-  floatEl.remove(); // 재생도 멈춥니다
-  floatEl = null;
+  el.remove();
 }
 
 window.addEventListener('resize', () => {
-  if (floatEl) fitFloat(floatEl, floatEl._st);
+  if (floatEl && floatEl._open) fitFloat(floatEl, floatEl._st);
 });
