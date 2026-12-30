@@ -456,3 +456,9 @@ select.fp-speed { width: auto; min-width: 72px; min-height: 38px; padding: 0 8px
 @keyframes chJump { 0% { transform: translateY(110%); } 20% { transform: translateY(-24%) scale(0.97, 1.05); } 34% { transform: translateY(0) scale(1.07, 0.92); } 44% { transform: translateY(0); } 58% { transform: translateY(-15%) rotate(-5deg); } 70% { transform: translateY(0) scale(1.04, 0.95); } 84% { transform: translateY(-10%) rotate(5deg); } 100% { transform: translateY(0); } }
 @keyframes chUp { from { transform: translateY(110%); } } @keyframes chHop { from { transform: translateY(0) rotate(-4deg) scale(1.03, 0.97); } to { transform: translateY(-20%) rotate(4deg); } }
 @keyframes chQuake { 0%, 100% { transform: none; } 15% { transform: translate(-7px, 6px); } 35% { transform: translate(6px, -5px); } 55% { transform: translate(-4px, 3px); } 78% { transform: translate(2px, -1px); } }
+
+/* 형광펜 막대: 아이패드 · 휴대폰에서는 본문 끝에 붙습니다 (기기 메뉴와 겹치지 않게) */
+.mk-tool { position: fixed; } .mk-pens { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-right: 40px; } .mk-close { position: absolute; top: 6px; right: 6px; color: var(--muted); z-index: 1; } .mk-tool .mk-tip { max-width: none; }
+.mk-tool.is-dock { box-sizing: border-box; max-width: none; animation: mkUp 0.18s both; } .mk-tool.is-dock .mk-sw { width: 42px; height: 42px; } .mk-sw { transition: transform 0.15s; } .mk-sw.is-on { transform: scale(1.08); box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--gold); }
+@keyframes mkUp { from { opacity: 0; } } @media (max-width: 480px) { .mk-pens { gap: 6px; } .mk-tool .mk-row { gap: 7px; } .mk-tool.is-dock .mk-sw { width: 38px; height: 38px; } }
+@media (min-width: 700px) { .mk-tool.is-dock { grid-template-columns: 1fr auto; align-items: end; column-gap: 16px; } .mk-tool.is-dock .mk-pens { padding-right: 0; } .mk-tool.is-dock .mk-tip { grid-column: 1 / -1; } .mk-tool.is-dock .mk-acts { flex-wrap: nowrap; } }

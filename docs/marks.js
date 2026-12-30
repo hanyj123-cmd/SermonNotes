@@ -2,6 +2,7 @@
 // 절을 한 번 누르면 그 절 전체에, 글자를 길게 눌러 고르면 고른 글자에만(한 글자도 됩니다) 남길 수 있습니다. 번역마다 따로 남습니다.
 // 로그인하지 않았으면 이 기기에만 두었다가, 로그인하면 내 기록으로 옮깁니다.
 // 저장 형식 (Notes 탭 marks_json): [{ id, g, k, s, e, q, st, c, n, at }]
+//   같은 자리에 형광펜(g 하나)과 밑줄(g 하나)을 함께 둘 수 있습니다. 화면에서는 한 자리로 묶어 보여 줍니다 (spots).
 //   k = 그 절 글자 전체의 지문(hash), s/e = 절 안 글자 위치, q = 고른 글, st = 'hl'(형광펜) | 'ul'(밑줄), c = 색 이름, n = 메모
 
 const MARK_HL = [['yellow', '노랑'], ['green', '연두'], ['pink', '분홍'], ['orange', '살구'], ['purple', '연보라']];
@@ -51,7 +52,7 @@ function createMarks(videoId, root) {
   const countEl = h('span', { class: 'mk-count' });
   const listBtn = h('button', { class: 'mini-btn', type: 'button', hidden: true }, icon('pencil'), '내 표시 ', countEl);
   const count = () => {
-    const n = groups().length;
+    const n = spots().length;
     countEl.textContent = String(n);
     listBtn.hidden = !n;
   };
@@ -212,16 +213,37 @@ function createMarks(videoId, root) {
   });
   const releaseTool = () => setTimeout(() => (pressingTool = false), 400);
 
-  function placeNear(el, rect) {
-    el.hidden = false;
-    const w = el.offsetWidth;
-    const hgt = el.offsetHeight;
-    let top = rect.bottom + 10; // 휴대폰의 기본 메뉴(복사 등)는 보통 위에 뜨므로 아래에 둡니다
-    if (top + hgt > window.innerHeight - 8) top = rect.top - hgt - 10;
-    top = Math.min(Math.max(8, top), Math.max(8, window.innerHeight - hgt - 8)); // 항상 화면 안에
-    const left = Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), window.innerWidth - w - 8);
-    el.style.top = `${top}px`;
-    el.style.left = `${left}px`;
+  // 아이패드 · 휴대폰은 글자를 고르면 그 둘레에 기기의 메뉴(복사, 찾아보기 …)가 뜹니다. 겹치지 않게 막대는 본문 아래쪽 끝에 붙이고,
+  // 고른 글이 그 자리에 있으면 위쪽 끝에 붙입니다. 마우스로 쓸 때는 고른 글 바로 아래에 둡니다.
+  let byTouch = window.matchMedia('(pointer: coarse)').matches;
+  function placeTool(rect) {
+    tool.hidden = false;
+    tool.classList.toggle('is-dock', byTouch);
+    tool.style.width = '';
+    if (!byTouch) {
+      const w = tool.offsetWidth;
+      const hgt = tool.offsetHeight;
+      let top = rect.bottom + 10;
+      if (top + hgt > window.innerHeight - 8) top = rect.top - hgt - 10;
+      top = Math.min(Math.max(8, top), Math.max(8, window.innerHeight - hgt - 8)); // 항상 화면 안에
+      tool.style.top = `${top}px`;
+      tool.style.left = `${Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), window.innerWidth - w - 8)}px`;
+      return;
+    }
+    const col = root.getBoundingClientRect();
+    const width = Math.min(col.width, window.innerWidth - 20, 620);
+    tool.style.width = `${width}px`;
+    tool.style.left = `${col.left + (col.width - width) / 2}px`;
+    const edge = (sel, side, none) => {
+      const b = document.querySelector(sel);
+      const v = b ? b.getBoundingClientRect() : null;
+      return v && v.height && v.bottom > 0 && v.top < window.innerHeight ? v[side] : none;
+    };
+    const floor = edge('.step-foot', 'top', window.innerHeight) - 10;
+    const roof = Math.max(0, edge('.step-head', 'bottom', 0)) + 10;
+    const low = floor - tool.offsetHeight;
+    const hides = rect.bottom + 24 > low && rect.top < floor; // 고른 글을 가리게 되면
+    tool.style.top = `${Math.max(8, hides && rect.top - tool.offsetHeight - 80 > roof ? roof : low)}px`;
   }
   // 막대가 무엇 때문에 떠 있는지: 'sel' = 고른 글, 'mark' = 이미 칠한 표시를 눌렀을 때
   let toolMode = '';
@@ -239,18 +261,13 @@ function createMarks(videoId, root) {
   };
 
   function swatches(list, kind, onPick, current) {
+    const name = kind === 'hl' ? '형광펜' : '밑줄';
     return h(
       'div',
-      { class: 'mk-row' },
-      h('span', { class: 'mk-row-label', text: kind === 'hl' ? '형광펜' : '밑줄' }),
+      { class: 'mk-row', role: 'group', 'aria-label': name },
+      h('span', { class: 'mk-row-label', text: name }),
       list.map(([c, label]) =>
-        h('button', {
-          class: `mk-sw mk-sw-${kind} mk-${kind}-${c}${current === `${kind}:${c}` ? ' is-on' : ''}`,
-          type: 'button',
-          title: `${kind === 'hl' ? '형광펜' : '밑줄'} ${label}`,
-          'aria-label': `${kind === 'hl' ? '형광펜' : '밑줄'} ${label}`,
-          onclick: () => onPick(kind, c),
-        }, kind === 'ul' ? '가' : ''),
+        h('button', { class: `mk-sw mk-sw-${kind} mk-${kind}-${c}${current === c ? ' is-on' : ''}`, type: 'button', title: `${name} ${label}`, 'aria-label': `${name} ${label}`, 'aria-pressed': String(current === c), onclick: () => onPick(kind, c) }, kind === 'ul' ? '가' : ''),
       ),
     );
   }
@@ -293,40 +310,84 @@ function createMarks(videoId, root) {
     toolMode = 'mark';
     showTool({ segs: [{ unit, s: 0, e: unit.textContent.length, q: unit.textContent }], rect: unit.getBoundingClientRect() }, '글자를 길게 눌러 고르면 그 부분에만 남길 수 있어요.');
   }
+  /* 한 자리(got.segs)에 형광펜과 밑줄을 따로따로 켜고 끕니다. 고르는 동안 막대는 그대로 열려 있습니다 */
+  const groupMarks = (g) => marks.filter((m) => m.g === g);
+  const sigOf = (list) => list.map((x) => `${x.k}:${x.s}-${x.e}`).join('|');
+  /** 자리마다 묶은 표시 [{ sig, gs, hl, ul, n, q }] */
+  function spots() {
+    const by = new Map();
+    for (const m of marks) (by.get(m.g) || by.set(m.g, []).get(m.g)).push(m);
+    const out = new Map();
+    for (const [g, list] of by) {
+      const sig = sigOf(list);
+      const x = out.get(sig) || out.set(sig, { sig, gs: [], hl: null, ul: null, n: '', noteG: '', q: list.map((m) => m.q).join(' … ') }).get(sig);
+      x.gs.push(g);
+      x[list[0].st] = { g, c: list[0].c };
+      if (list[0].n) (x.n = list[0].n), (x.noteG = g);
+    }
+    return [...out.values()];
+  }
   function showTool(got, tip = '') {
     hidePop();
     toolScrollY = window.scrollY;
-    const add = (st, c, note) => {
-      if (marks.length + got.segs.length > MARK_MAX) return toast(`표시는 하루 본문에 ${MARK_MAX}개까지 남길 수 있습니다.`);
+    const where = got.segs.map((x) => ({ k: keyOf(x.unit), s: x.s, e: x.e, q: x.q }));
+    const sig = sigOf(where);
+    const spot = () => spots().find((x) => x.sig === sig) || { gs: [], hl: null, ul: null, n: '', noteG: '' };
+    const add = (st, c, n = '') => {
+      if (marks.length + where.length > MARK_MAX) return toast(`표시는 하루 본문에 ${MARK_MAX}개까지 남길 수 있습니다.`), '';
       const g = markId();
-      const keys = new Set();
-      got.segs.forEach((x, i) => {
-        const k = keyOf(x.unit);
-        keys.add(k);
-        marks.push({ id: `${g}-${i}`, g, k, s: x.s, e: x.e, q: x.q.slice(0, 400), st, c, n: '', at: new Date().toISOString() });
-      });
-      paintKeys(keys);
+      where.forEach((x, i) => marks.push({ id: `${g}-${i}`, g, k: x.k, s: x.s, e: x.e, q: x.q.slice(0, 400), st, c, n, at: new Date().toISOString() }));
+      paintKeys(new Set(where.map((x) => x.k)));
       touch();
-      window.getSelection().removeAllRanges();
-      hideTool();
-      if (note) openNote(g);
+      return g;
     };
-    tool.replaceChildren(
-      swatches(MARK_HL, 'hl', (st, c) => add(st, c)),
-      swatches(MARK_UL, 'ul', (st, c) => add(st, c)),
-      h('div', { class: 'mk-row' }, h('button', { class: 'btn', type: 'button', onclick: () => add('hl', 'yellow', true) }, icon('pencil'), '메모 남기기')),
-      tip ? h('p', { class: 'mk-tip', text: tip }) : '',
-    );
-    placeNear(tool, got.rect);
+    /** 고른 글을 풀어 기기의 메뉴를 치우되, 막대는 남깁니다 */
+    const settle = () => {
+      toolMode = 'mark';
+      if (!window.getSelection().isCollapsed) window.getSelection().removeAllRanges();
+    };
+    const pick = (st, c) => {
+      const now = spot();
+      const same = now[st];
+      const other = now[st === 'hl' ? 'ul' : 'hl'];
+      if (same && same.c === c) {
+        // 켜져 있던 것을 다시 누르면 끕니다. 메모가 달려 있으면 남은 쪽으로 옮기고, 옮길 곳이 없으면 지우기 단추로만 지웁니다
+        if (now.noteG === same.g) {
+          if (!other) return toast('메모가 있어요. 지우려면 지우기를 눌러 주세요.', 2600);
+          changeGroup(other.g, { n: now.n });
+        }
+        removeGroup(same.g);
+      } else if (same) changeGroup(same.g, { c });
+      else if (!add(st, c)) return;
+      settle();
+      draw();
+    };
+    const draw = () => {
+      const now = spot();
+      const any = now.gs.length > 0;
+      tool.replaceChildren(
+        h('button', { class: 'mk-x mk-close', type: 'button', 'aria-label': '닫기', onclick: hideTool }, icon('close')),
+        h('div', { class: 'mk-pens' }, swatches(MARK_HL, 'hl', pick, now.hl && now.hl.c), swatches(MARK_UL, 'ul', pick, now.ul && now.ul.c)),
+        h(
+          'div',
+          { class: 'mk-row mk-acts' },
+          h('button', { class: 'btn', type: 'button', onclick: () => {
+            const g = now.noteG || (now.hl || now.ul || {}).g || add('hl', 'yellow');
+            if (!g) return;
+            settle();
+            hideTool();
+            openNote(g);
+          } }, icon('pencil'), now.n ? '메모 보기' : '메모 남기기'),
+          any ? h('button', { class: 'btn danger', type: 'button', onclick: () => (now.gs.forEach(removeGroup), settle(), hideTool()) }, '지우기') : null,
+        ),
+        h('p', { class: 'mk-tip', text: any ? '형광펜과 밑줄을 함께 쓸 수 있어요. 한 번 더 누르면 지워져요.' : tip || '형광펜과 밑줄을 함께 고를 수 있어요.' }),
+      );
+      placeTool(got.rect);
+    };
+    draw();
   }
 
   /* ---------- 이미 칠한 표시를 눌렀을 때 ---------- */
-  const groupMarks = (g) => marks.filter((m) => m.g === g);
-  function groups() {
-    const seen = new Map();
-    for (const m of marks) if (!seen.has(m.g)) seen.set(m.g, m);
-    return [...seen.values()];
-  }
   function changeGroup(g, patch) {
     const keys = new Set();
     for (const m of marks) if (m.g === g) Object.assign(m, patch), keys.add(m.k);
@@ -340,25 +401,14 @@ function createMarks(videoId, root) {
     touch();
   }
   function showForMark(el) {
-    const g = el.dataset.mg;
-    const first = groupMarks(g)[0];
-    if (!first) return;
-    hidePop();
+    const list = groupMarks(el.dataset.mg);
+    if (!list.length) return;
     clearTimeout(selTimer); // 누를 때 생긴 "선택 풀림" 신호가 뒤늦게 와서 막대를 숨기지 않게 합니다
+    hideTool();
     toolMode = 'mark';
-    toolScrollY = window.scrollY;
-    const cur = `${first.st}:${first.c}`;
-    tool.replaceChildren(
-      swatches(MARK_HL, 'hl', (st, c) => (changeGroup(g, { st, c }), hideTool()), cur),
-      swatches(MARK_UL, 'ul', (st, c) => (changeGroup(g, { st, c }), hideTool()), cur),
-      h(
-        'div',
-        { class: 'mk-row' },
-        h('button', { class: 'btn', type: 'button', onclick: () => (hideTool(), openNote(g)) }, icon('pencil'), first.n ? '메모 보기·고치기' : '메모 남기기'),
-        h('button', { class: 'btn danger', type: 'button', onclick: () => (removeGroup(g), hideTool()) }, '지우기'),
-      ),
-    );
-    placeNear(tool, el.getBoundingClientRect());
+    const all = units();
+    const segs = list.map((m) => ({ unit: all.find((u) => keyOf(u) === m.k), s: m.s, e: m.e, q: m.q })).filter((x) => x.unit);
+    if (segs.length) showTool({ segs, rect: el.getBoundingClientRect() });
   }
 
   /* ---------- 메모 ---------- */
@@ -424,21 +474,20 @@ function createMarks(videoId, root) {
   const panel = h('div', { class: 'mk-panel' });
   let closeList = null;
   function drawPanel() {
-    const gs = groups();
-    if (!gs.length) {
+    const all = spots();
+    if (!all.length) {
       panel.replaceChildren(h('p', { class: 'meta', text: '아직 남긴 표시가 없습니다. 글자를 길게 누르거나 끌어서 고르면 형광펜 · 밑줄 · 메모를 남길 수 있어요.' }));
       return;
     }
     panel.replaceChildren(
-      
       h(
         'ul',
         { class: 'mk-items' },
-        gs.map((m) => {
-          const quote = groupMarks(m.g).map((x) => x.q).join(' … ');
+        all.map((x) => {
+          const quote = x.q.length > 200 ? `${x.q.slice(0, 200)}…` : x.q;
           const go = h('button', { class: 'btn', type: 'button' }, '찾아가기');
           go.addEventListener('click', () => {
-            const el = root.querySelector(`.mk[data-mg="${m.g}"]`);
+            const el = root.querySelector(`.mk[data-mg="${x.gs[0]}"]`);
             if (!el) return toast('다른 번역이나 다른 장에 남긴 표시예요. 위에서 바꿔 보세요.', 3000);
             closeList && closeList();
             el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -447,15 +496,16 @@ function createMarks(videoId, root) {
           });
           const del = h('button', { class: 'btn danger', type: 'button' }, '지우기');
           del.addEventListener('click', () => {
-            removeGroup(m.g);
+            x.gs.forEach(removeGroup);
             drawPanel();
           });
+          const line = x.ul ? h('span', { class: `mk mk-ul mk-ul-${x.ul.c}`, text: quote }) : quote;
           return h(
             'li',
             { class: 'mk-item' },
-            h('p', {}, h(m.st === 'ul' ? 'span' : 'mark', { class: `mk mk-${m.st} mk-${m.st}-${m.c}`, text: quote.length > 200 ? `${quote.slice(0, 200)}…` : quote })),
-            m.n ? h('p', { class: 'mk-item-note' }, icon('pencil'), h('span', { text: m.n })) : null,
-            h('div', { class: 'mk-row' }, go, h('button', { class: 'btn', type: 'button', onclick: () => (closeList && closeList(), openNote(m.g)) }, m.n ? '메모 고치기' : '메모 남기기'), del),
+            h('p', {}, x.hl ? h('mark', { class: `mk mk-hl mk-hl-${x.hl.c}` }, line) : line),
+            x.n ? h('p', { class: 'mk-item-note' }, icon('pencil'), h('span', { text: x.n })) : null,
+            h('div', { class: 'mk-row' }, go, h('button', { class: 'btn', type: 'button', onclick: () => (closeList && closeList(), openNote(x.noteG || x.gs[0])) }, x.n ? '메모 고치기' : '메모 남기기'), del),
           );
         }),
       ),
@@ -474,12 +524,14 @@ function createMarks(videoId, root) {
   };
   let lastTapped = null; // 같은 절을 다시 누르면 닫힙니다
   const onPointerDown = (e) => {
+    byTouch = e.pointerType ? e.pointerType !== 'mouse' : byTouch;
     if (!tool.contains(e.target)) lastTapped = tapped;
     if (tool.hidden || tool.contains(e.target)) return;
     if (e.target.closest && e.target.closest('.mk') && root.contains(e.target)) return; // 칠한 곳을 누르면 그 표시의 막대가 뜹니다
     hideTool(); // 빈 곳을 누르면 사라지고, 글을 다시 고르면 다시 나옵니다
   };
   const onClick = (e) => {
+    if (e.composedPath().includes(tool)) return; // 막대 단추는 누르면 새로 그려지므로, 누를 때의 자리로 봅니다
     const el = e.target.closest && e.target.closest('.mk');
     if (el && root.contains(el) && enabled && window.getSelection().isCollapsed) {
       e.preventDefault();
@@ -487,7 +539,7 @@ function createMarks(videoId, root) {
       return;
     }
     const unit = e.target.closest && e.target.closest(MARK_UNIT_SEL);
-    if (unit && root.contains(unit) && window.getSelection().isCollapsed && !unit.querySelector('.mk')) {
+    if (unit && root.contains(unit) && window.getSelection().isCollapsed) {
       if (unit !== lastTapped) showForVerse(unit);
       return;
     }
@@ -505,7 +557,8 @@ function createMarks(videoId, root) {
   };
   const onScroll = () => {
     // 눌렀을 때 생기는 아주 작은 흔들림에는 반응하지 않고, 화면을 제대로 넘길 때만 숨깁니다
-    if (!tool.hidden && Math.abs(window.scrollY - toolScrollY) > 40) hideTool();
+    // 글자를 고르는 중이면 넘겨도 그대로 둡니다 (여러 줄을 고를 때)
+    if (!tool.hidden && toolMode !== 'sel' && Math.abs(window.scrollY - toolScrollY) > (byTouch ? 160 : 40)) hideTool();
   };
   document.addEventListener('selectionchange', onSelChange);
   document.addEventListener('click', onClick);
