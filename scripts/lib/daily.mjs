@@ -26,14 +26,15 @@ export function parseReading(data) {
   return out;
 }
 
-export async function fetchReading(date, { fetchImpl = fetch, timeoutMs = 25_000 } = {}) {
+export const fetchReading = (date, opts = {}) => request({ readingDate: date.replace(/-/g, ''), queryList: [{}] }, opts);
+async function request(query, { fetchImpl = fetch, timeoutMs = 25_000 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(YN_BIBLE_API, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ accessLevel: 'PUBLIC', forTodayVerses: false, readingDate: date.replace(/-/g, ''), queryList: [{}], languageCode: 'KR', version: 'KNKRV' }),
+      body: JSON.stringify({ accessLevel: 'PUBLIC', forTodayVerses: false, ...query, languageCode: 'KR', version: 'KNKRV' }),
       signal: ctrl.signal,
     });
     if (!res.ok) throw new Error(`교회 성경 서버 응답 오류 (${res.status})`);
@@ -41,4 +42,12 @@ export async function fetchReading(date, { fetchImpl = fetch, timeoutMs = 25_000
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 고른 구절만 { k: '42.1', a: 8, b: 25 } → parseReading 과 같은 모양 하나 (없으면 null) */
+export async function fetchPassage({ k, a = 1, b = 999 }, opts = {}) {
+  const [book, ch] = k.split('.');
+  const whole = a <= 1 && b >= 999;
+  const q = { bookID: book.padStart(2, '0'), chapterNo: Number(ch), wholeChapter: whole, ...(whole ? {} : { startVerseNo: a, endVerseNo: b }) };
+  return (await request({ queryList: [q] }, opts)).find((p) => p.k === k) || null;
 }

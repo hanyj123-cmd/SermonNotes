@@ -1,8 +1,8 @@
 // 말씀결 — 화면 길잡이와 시작
-//   #/ 첫 화면 · #/y… 성경일독(year.js) · #/g… 말씀 게임 · #/q/… 말씀 퀘스트(game.js) · #/admin… 관리(admin.js)
+//   #/ 첫 화면 · #/y… 성경일독(year.js) · #/l… 생명의 삶 묵상(life.js) · #/g… 말씀 게임 · #/q/… 말씀 퀘스트(game.js) · #/admin… 관리(admin.js)
 
 const navTrail = []; // 지나온 화면 (일독 단계에서 뒤로 가면 메뉴로 가게 하려고 기억합니다)
-const NAV = [['', 'home', '홈'], ['y', 'book', '성경일독'], ['g', 'star', '말씀 게임']];
+const NAV = [['', 'home', '홈'], ['y', 'book', '성경일독'], ['l', 'sprout', '생명의 삶'], ['g', 'star', '말씀 게임']];
 
 function drawNav(kind) {
   const cur = kind === 'q' ? 'g' : kind || '';
@@ -20,13 +20,15 @@ function route() {
   replaced = false;
 
   window.scrollTo(0, 0);
-  if (typeof yearFlush === 'function') yearFlush();
+  yearFlush();
+  teardownMarks();
   if (kind !== 'q' && questAbort) questAbort();
-  document.body.classList.toggle('in-step', kind === 'y' && /^(guide|read|quiz|think)$/.test(arg2 || ''));
+  document.body.classList.toggle('in-step', /^[yl]$/.test(kind) && /^(guide|read|help|quiz|think|pray)$/.test(arg2 || ''));
   document.body.classList.toggle('in-quest', kind === 'q');
   drawNav(kind);
   if (!kind) return renderHome();
   if (kind === 'y') return renderYear(...[arg, arg2, arg3].map((x) => (x ? decodeURIComponent(x) : x)));
+  if (kind === 'l') return renderLife(...[arg, arg2].map((x) => (x ? decodeURIComponent(x) : x)));
   if (kind === 'g') return renderGame(arg || 'home');
   if (kind === 'q' && arg) return renderQuest(decodeURIComponent(arg));
   if (kind === 'admin') return renderAdmin(arg, arg2);
@@ -45,10 +47,10 @@ function drawHeader() {
 }
 /** 새 기록이 오면, 입력하거나 문제를 푸는 중이 아닐 때만 다시 그립니다 */
 function redrawQuietly() {
-  if (/^#\/(q\/|admin)/.test(location.hash) || /\/(read|quiz|think|guide|stamp)/.test(location.hash)) return;
+  if (/^#\/(q\/|admin)/.test(location.hash) || /\/(read|quiz|think|guide|help|pray|stamp)/.test(location.hash)) return;
   if (/^#\/g/.test(location.hash) || document.querySelector('.sheet-back')) return;
   const y = window.scrollY;
-  Promise.resolve(/^#\/y/.test(location.hash) ? renderYear(...yearArgs()) : renderHome()).then(() => window.scrollTo(0, y));
+  Promise.resolve(/^#\/y/.test(location.hash) ? renderYear(...yearArgs()) : /^#\/l/.test(location.hash) ? renderLife(...yearArgs()) : renderHome()).then(() => window.scrollTo(0, y));
 }
 
 (function init() {
@@ -59,11 +61,11 @@ function redrawQuietly() {
   restoreGameCache();
   drawHeader();
   // 알림이나 링크로 단계 화면을 바로 열었을 때도, 뒤로 가면 일독 메뉴가 나오게 한 칸을 깔아 둡니다
-  const m = /^#\/y\/(\d{4}-\d{2}-\d{2})\/\w+/.exec(location.hash);
+  const m = /^#\/([yl])\/(\d{4}-\d{2}-\d{2})\/\w+/.exec(location.hash);
   if (m && history.length <= 2) {
     const to = location.hash;
-    history.replaceState(null, '', `#/y/${m[1]}`);
-    navTrail.push(`#/y/${m[1]}`);
+    history.replaceState(null, '', `#/${m[1]}/${m[2]}`);
+    navTrail.push(`#/${m[1]}/${m[2]}`);
     history.pushState(null, '', to);
   }
   window.addEventListener('hashchange', route);

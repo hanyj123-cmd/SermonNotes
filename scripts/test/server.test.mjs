@@ -95,6 +95,10 @@ test('그날 퀴즈 채점과 노트', () => {
   assert.equal(S.post('notes_get', { session, video_id: 'bible-20270104' }).note.fields['y.done'], '15.4');
   assert.equal(S.post('notes_get', { session: S.login('u2'), video_id: 'bible-20270104' }).note, null, '남의 노트는 보이지 않는다');
   assert.ok(S.post('game_reflect', { session, video_id: 'bible-20270104' }).ok);
+  const mark = { id: 'm1-0', g: 'm1', k: 'abc12', s: 2, e: 3, q: '가', st: 'ul', c: 'green', n: '메모' };
+  assert.ok(S.post('notes_marks_save', { session, video_id: 'life-20270104', marks: [mark, { ...mark, c: 'url(x)' }] }).ok);
+  assert.equal(S.post('notes_get', { session, video_id: 'life-20270104' }).note.marks.length, 1);
+  assert.deepEqual(S.post('notes_list', { session }).items.map((x) => x.video_id), ['bible-20270104', 'life-20270104']);
 });
 
 test('순위에는 별명만 보인다', () => {

@@ -17,13 +17,13 @@ export const SYSTEM = `당신은 정통 장로교(개혁주의) 신앙 위에 �
 · 어려운 신학 용어 · 한자어 · 교회 안에서만 쓰는 말(칭의, 성화, 언약, 대속, 구속사, 경륜, 섭리, 긍휼, 강림 등)은 쓰지 마세요. 꼭 써야 하면 바로 뒤에 괄호로 쉬운 말을 붙이세요.
 · 설교체 · 문어체(~하나니, ~할지니라)와 이모지는 쓰지 마세요. 「일요일」은 「주일」이라고 하세요. 가운뎃점이나 줄표로 문장을 잇지 마세요.`;
 
-const QUIZ_RULES = `· 모든 장에서 고루, 본문을 읽었으면 바로 풀 수 있는 쉬운 문제만 내세요. 답이 본문에 분명히 있어야 하고, 정답은 하나로 분명해야 합니다.
+export const QUIZ_RULES = `· 모든 장에서 고루, 본문을 읽었으면 바로 풀 수 있는 쉬운 문제만 내세요. 답이 본문에 분명히 있어야 하고, 정답은 하나로 분명해야 합니다.
 · 숫자 맞히기, 자질구레한 이름 외우기, 「아닌 것은?」 문제는 피하세요. 해석이 갈리는 내용은 절대 내지 마세요. 서로 같은 것을 묻는 문제도 내지 마세요.
 · 보기 네 개는 서로 다르고 길이가 비슷해야 합니다. 정답만 길거나 자세하면 안 됩니다. 틀린 보기도 있을 법하게, 그러나 본문을 읽었으면 분명히 틀린 것으로.
 · 질문은 본문을 옆에 두지 않아도 무엇을 묻는지 알 수 있게 (누가, 어느 장면인지) 쓰세요.
 · 풀이는 한두 문장. 「로마서 10장 9절이에요.」처럼 어디인지로 시작하고, 보기 번호를 말하지 마세요.`;
 
-const passage = (reading) => reading.map((p) => `[${p.book} ${p.chapter}장] (장 번호 ${p.k})\n${p.verses.map((v) => `${v.n} ${v.text}`).join('\n')}`).join('\n\n');
+export const passage = (reading) => reading.map((p) => `[${p.book} ${p.chapter}장] (장 번호 ${p.k})\n${p.verses.map((v) => `${v.n} ${v.text}`).join('\n')}`).join('\n\n');
 export const refsOf = (reading) => reading.map((p) => `${p.book} ${p.chapter}${p.k.startsWith('19.') ? '편' : '장'}`).join(', ');
 
 export const makePrompt = (reading, yesterday = '') => `오늘 읽을 본문을 처음 읽는 사람도 「알고 읽도록」 돕는 자료를 만들어 주세요.
@@ -74,7 +74,7 @@ ${qs.map((x, i) => `${i + 1}. ${x.q}\n${x.o.map((o, j) => `  ${j}) ${o}`).join('
 
 /* ---------- 모양 확인 ---------- */
 const EMOJI = /\p{Extended_Pictographic}/gu;
-const text = (v, max) => String(v ?? '').replace(EMOJI, '').replace(/일요일/g, '주일').replace(/\s+/g, ' ').trim().slice(0, max);
+export const text = (v, max) => String(v ?? '').replace(EMOJI, '').replace(/일요일/g, '주일').replace(/\s+/g, ' ').trim().slice(0, max);
 const squash = (s) => String(s || '').replace(/[^\p{L}\p{N}]/gu, '');
 
 /** 쓸 수 있는 문제면 다듬어서, 아니면 null */
@@ -141,6 +141,30 @@ export function pickQuestions(qs, keys, count = QUIZ_COUNT) {
   return keys.flatMap((k) => out.filter((x) => x.k === k));
 }
 
+/** 정답을 감추고 다시 풀게 해서 분명한 문제만 count 개 이상 모읍니다 */
+export async function sureQuestions(date, reading, first, { ai, log = () => {}, rounds = 4, count = QUIZ_COUNT }) {
+  const keys = reading.map((p) => p.k);
+  const seen = new Set();
+  const good = [];
+  let dropped = 0;
+  const accept = async (raw) => {
+    const fresh = (Array.isArray(raw) ? raw : []).map((x) => cleanQuestion(x, keys)).filter((x) => x && !seen.has(squash(x.q)) && seen.add(squash(x.q)));
+    if (!fresh.length) return;
+    const shuffled = placeAnswers(fresh, `${date}${good.length}`); // 만들 때와 보기 순서를 바꿔서 풀게 합니다
+    const r = await ai.ask(SOLVE_SYSTEM, solvePrompt(reading, shuffled));
+    const a = Array.isArray(r?.a) ? r.a.map(Number) : [];
+    if (a.length !== shuffled.length) throw new Error('다시 풀어 본 답의 수가 맞지 않습니다');
+    shuffled.forEach((x, i) => (a[i] === x.a ? good.push(x) : dropped++));
+  };
+  await accept(first);
+  for (let i = 0; good.length < count && i < rounds; i++) {
+    log(`   문제가 ${good.length}개라 더 만듭니다`);
+    await accept((await ai.ask(SYSTEM, morePrompt(reading, good, count - good.length + 3)))?.q);
+  }
+  if (good.length < count) throw new Error(`분명한 문제가 ${good.length}개뿐이라 그만두었습니다`);
+  return { good, dropped };
+}
+
 /** 하루치를 만듭니다. ai = { ask(system, user) → JSON } */
 export async function buildGuide(date, reading, { ai, yesterday = '', log = () => {}, rounds = 4 } = {}) {
   const keys = reading.map((p) => p.k);
@@ -159,23 +183,6 @@ export async function buildGuide(date, reading, { ai, yesterday = '', log = () =
     }
   }
   if (!draft) throw new Error(why);
-  const seen = new Set();
-  const good = [];
-  let dropped = 0;
-  const accept = async (raw) => {
-    const fresh = (Array.isArray(raw) ? raw : []).map((x) => cleanQuestion(x, keys)).filter((x) => x && !seen.has(squash(x.q)) && seen.add(squash(x.q)));
-    if (!fresh.length) return;
-    const shuffled = placeAnswers(fresh, `${date}${good.length}`); // 만들 때와 보기 순서를 바꿔서 풀게 합니다
-    const r = await ai.ask(SOLVE_SYSTEM, solvePrompt(reading, shuffled));
-    const a = Array.isArray(r?.a) ? r.a.map(Number) : [];
-    if (a.length !== shuffled.length) throw new Error('다시 풀어 본 답의 수가 맞지 않습니다');
-    shuffled.forEach((x, i) => (a[i] === x.a ? good.push(x) : dropped++));
-  };
-  await accept(draft.q);
-  for (let i = 0; good.length < QUIZ_COUNT && i < rounds; i++) {
-    log(`   문제가 ${good.length}개라 더 만듭니다`);
-    await accept((await ai.ask(SYSTEM, morePrompt(reading, good, QUIZ_COUNT - good.length + 3)))?.q);
-  }
-  if (good.length < QUIZ_COUNT) throw new Error(`분명한 문제가 ${good.length}개뿐이라 그만두었습니다`);
+  const { good, dropped } = await sureQuestions(date, reading, draft.q, { ai, log, rounds, count: QUIZ_COUNT });
   return { guide: checkGuide({ ...draft, q: placeAnswers(pickQuestions(good, keys), date) }, keys), dropped };
 }

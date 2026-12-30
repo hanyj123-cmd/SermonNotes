@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       categories:
-        description: 'daily = 설명·퀴즈 만들기 / dawn_video = 새벽설교 / none = 시트 내용을 사이트에 반영만'
+        description: 'daily = 일독·묵상·주석 만들기 / life = 묵상만 / dawn_video = 새벽설교 / none = 시트 내용을 사이트에 반영만'
         required: false
         default: 'daily'
       daily_dates:
@@ -42,7 +42,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,7 +67,7 @@ jobs:
         run: |
           git config user.name "sermon-notes-bot"
           git config user.email "sermon-notes-bot@users.noreply.github.com"
-          git add -A docs/data/year
+          git add -A docs/data
           if git diff --cached --quiet; then
             echo "변경 없음"
           else

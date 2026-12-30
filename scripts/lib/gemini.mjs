@@ -17,17 +17,38 @@ export function readAnswer(data) {
   return JSON.parse(text.slice(a, b + 1));
 }
 
-/** ask(system, user) → JSON. 잠깐 막힌 것은 기다렸다 다시, 키 문제는 바로 알립니다 */
-export function createGemini(apiKey, model = GEMINI_DEFAULT_MODEL, { fetchImpl = fetch, wait = sleep, tries = 4 } = {}) {
-  let thinking = true;
-  async function once(system, user) {
+/** 이 키로 쓸 수 있는 다른 flash 모델 (새 것부터). 고른 모델이 붐비거나 없어졌을 때 대신 씁니다 */
+export function otherFlash(list, current) {
+  const ver = (n) => Number((/^gemini-(\d+(?:\.\d+)?)-/.exec(n) || [])[1] || 0);
+  return (list || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map((m) => String(m.name || '').replace(/^models\//, ''))
+    .filter((n) => n !== current && /^gemini-\d+(\.\d+)?-flash(-lite)?$/.test(n))
+    .sort((a, b) => /lite/.test(a) - /lite/.test(b) || ver(b) - ver(a))
+    .slice(0, 3);
+}
+
+/** ask(system, user) → JSON. 붐비면 다른 flash 모델로 바꿔 가며 기다렸다 다시, 키 문제는 바로 알립니다 */
+export function createGemini(apiKey, model = GEMINI_DEFAULT_MODEL, { fetchImpl = fetch, wait = sleep, tries = 7 } = {}) {
+  const plain = new Set(); // 생각 깊이를 모르는 모델
+  let others = null;
+  async function fallback() {
+    if (!others) {
+      const r = await fetchImpl(`${URL_BASE}?pageSize=200`, { headers: { 'x-goog-api-key': apiKey } }).then((x) => x.json()).catch(() => ({}));
+      others = otherFlash(r.models, model);
+      console.log(`   바꿔 쓸 수 있는 모델: ${others.join(', ') || '없음'}`);
+    }
+    return others;
+  }
+  async function once(system, user, use = model) {
+    const thinking = !plain.has(use);
     const generationConfig = { maxOutputTokens: 65_536, responseMimeType: 'application/json' };
     if (thinking) generationConfig.thinkingConfig = { thinkingLevel: 'medium' };
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8 * 60_000);
     let res;
     try {
-      res = await fetchImpl(`${URL_BASE}/${encodeURIComponent(model)}:generateContent`, {
+      res = await fetchImpl(`${URL_BASE}/${encodeURIComponent(use)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig }),
@@ -42,23 +63,29 @@ export function createGemini(apiKey, model = GEMINI_DEFAULT_MODEL, { fetchImpl =
     if (res.ok) return readAnswer(data);
     const msg = String(data?.error?.message || '').slice(0, 200);
     if (res.status === 400 && thinking && /thinking/i.test(msg)) {
-      thinking = false; // 생각 깊이를 모르는 모델
-      return once(system, user);
+      plain.add(use);
+      return once(system, user, use);
     }
-    throw Object.assign(new Error(`Gemini 응답 오류 (${res.status}) ${msg}`.trim()), { status: res.status, fatal: [401, 403, 404].includes(res.status) || /api[ _]key/i.test(msg) });
+    throw Object.assign(new Error(`Gemini 응답 오류 (${res.status}) ${msg}`.trim()), { status: res.status, gone: res.status === 404, fatal: [401, 403].includes(res.status) || /api[ _]key/i.test(msg) });
   }
   return {
     model,
     async ask(system, user) {
       let last;
+      let use = model;
       for (let i = 1; i <= tries; i++) {
         try {
-          return await once(system, user);
+          return await once(system, user, use);
         } catch (e) {
           last = e;
-          console.warn(`   ↻ Gemini 시도 ${i}/${tries}: ${String(e.message).slice(0, 180)}`);
+          console.warn(`   ↻ ${use} ${i}/${tries}: ${String(e.message).slice(0, 160)}`);
           if (e.fatal || i === tries) break;
-          await wait(RETRY.has(e.status) ? 15_000 * i : 1000);
+          if (e.gone || RETRY.has(e.status)) {
+            // 원래 모델 → 다른 모델 → 원래 모델 … 차례로 돌려 봅니다
+            const ring = [model, ...(await fallback())];
+            use = ring[i % ring.length];
+            await wait(i < ring.length ? 3000 : 20_000 * Math.min(3, i - ring.length + 1));
+          } else await wait(1000);
         }
       }
       throw last;

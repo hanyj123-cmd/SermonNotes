@@ -129,3 +129,62 @@ test('설교 제목', () => {
   assert.equal(dawnDateOf('[2027.01.06] 새벽기도', '2027-01-06T12:00:00Z'), '2027-01-06');
   assert.equal(torontoDate(0, new Date('2027-01-01T03:00:00Z')), '2026-12-31');
 });
+
+/* ---------- 생명의 삶 · 주석 ---------- */
+import { lifeSegs, parsePlanCsv, checkLife } from '../lib/life.mjs';
+import { henry, checkVerses } from '../lib/comm.mjs';
+import { runLife } from '../sync.mjs';
+import { createGemini, otherFlash } from '../lib/gemini.mjs';
+const books = new Map(JSON.parse(fs.readFileSync(path.join(DATA, 'books.json'), 'utf8')).map((b) => [b.b, b]));
+const names = new Map([...books.values()].map((b) => [b.name, b.b]));
+
+test('묵상 본문표의 모든 구절을 읽을 수 있다', () => {
+  const plan = JSON.parse(fs.readFileSync(path.join(DATA, '../life/schedule.json'), 'utf8'));
+  for (const [d, r] of Object.entries(plan.days)) assert.ok(lifeSegs(r, names), `${d} ${r}`);
+  assert.deepEqual(lifeSegs('미가 4:6-5:1', names), [{ k: '33.4', a: 6, b: 999 }, { k: '33.5', a: 1, b: 1 }]);
+  assert.deepEqual(parsePlanCsv('날짜,구절표기\n2027-02-01,누가복음 9:1-6,\n2027-02-02,<b>x</b>\n', names), { '2027-02-01': '누가복음 9:1-6' });
+});
+
+test('매튜 헨리 원문을 단락으로 읽는다', () => {
+  const s = henry(path.resolve(import.meta.dirname, '../mhenry'), '45.10');
+  assert.ok(s[0].over);
+  assert.deepEqual([s[1].a, s[1].b, s[2].a, s[2].b], [1, 11, 12, 21]);
+  assert.throws(() => checkVerses({ v: [{ a: 1, b: 1, p: ['x'] }] }, { verses: [1, 2, 3, 4].map((n) => ({ n })) }), /빠진 절/);
+});
+
+test('묵상과 주석을 만들고, 다시 돌리면 있는 것은 건너뛴다', async () => {
+  const lifeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'life-'));
+  const commDir = path.join(lifeDir, 'comm');
+  fs.writeFileSync(path.join(lifeDir, 'schedule.json'), JSON.stringify({ days: { '2026-12-29': '누가복음 1:67-80', '2026-12-30': '누가복음 2:1-7' } }));
+  let calls = 0;
+  let n = 0;
+  const ai = { model: 'm', async ask(sys, user) {
+    calls++;
+    if (/검토자/.test(sys)) return { a: user.split('--- 끝 ---')[1].trim().split(/\n\n/).map((b) => Number(/(\d)\) 맞음/.exec(b)[1])) };
+    if (/매튜 헨리가 영어로/.test(user)) return { s: [...user.matchAll(/=== 단락 (\d+)/g)].map((m) => ({ i: Number(m[1]), t: '제목', p: ['글이에요.'] })) };
+    if (/절별 주석을/.test(user)) return { v: [{ a: 1, b: 7, p: ['뜻이에요.'] }] };
+    return { t: '제목', p: '줄거리', g: ['하나', '둘'], w: [['말', '뜻']], th: ['가?', '나?'], ap: ['하기 하나', '하기 둘', '하기 셋'], pr: ['하나님 아버지,', '예수님의 이름으로 기도합니다. 아멘.'], q: Array.from({ length: 8 }, () => ({ k: '42.1', q: `물음 ${++n}?`, o: [`맞음${n}`, `다름${n}`, `아님${n}`, `틀림${n}`], a: 0, y: '1절이에요.' })) };
+  } };
+  const o = { ai, categories: ['daily'], dates: [], force: false, now, log: () => {}, fetchImpl: async () => ({ ok: false }), fetchPart: async ({ k }) => ({ k, book: '누가복음', chapter: 1, verses: [1, 2, 3, 4, 5, 6, 7].map((v) => ({ n: v, text: `절 ${v}` })) }), late: () => false, workers: 2, lifeDir, commDir, henryDir: path.resolve(import.meta.dirname, '../mhenry'), books, yearKeys: () => [] };
+  await runLife(o);
+  const idx = JSON.parse(fs.readFileSync(path.join(lifeDir, 'index.json'), 'utf8'));
+  assert.deepEqual(idx, { days: ['2026-12-29', '2026-12-30'], left: 0, made: 4, error: '' });
+  assert.equal(checkLife(JSON.parse(fs.readFileSync(path.join(lifeDir, 'g/2026-12-29.json'), 'utf8'))).q.length, 5);
+  assert.ok(fs.existsSync(path.join(commDir, '42.2.json')));
+  const before = calls;
+  await runLife(o);
+  assert.equal(calls, before);
+});
+
+test('모델이 붐비면 다른 flash 모델로 바꾼다', async () => {
+  const list = [{ name: 'models/gemini-3.8-flash' }, { name: 'models/gemini-3.5-flash' }, { name: 'models/gemini-3.8-pro' }, { name: 'models/gemini-3.6-flash-lite' }].map((m) => ({ ...m, supportedGenerationMethods: ['generateContent'] }));
+  assert.deepEqual(otherFlash(list, 'gemini-3.8-flash'), ['gemini-3.5-flash', 'gemini-3.6-flash-lite']);
+  const used = [];
+  const fetchImpl = async (url) => {
+    if (/pageSize/.test(url)) return { json: async () => ({ models: list }) };
+    used.push(/models\/([^:]+)/.exec(url)[1]);
+    return /3\.8-flash/.test(url) ? { ok: false, status: 503, json: async () => ({ error: { message: 'busy' } }) } : { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] }) };
+  };
+  assert.deepEqual(await createGemini('k', 'gemini-3.8-flash', { fetchImpl, wait: async () => {} }).ask('s', 'u'), { a: 1 });
+  assert.deepEqual(used, ['gemini-3.8-flash', 'gemini-3.5-flash']);
+});

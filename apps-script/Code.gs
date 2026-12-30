@@ -12,10 +12,12 @@
 //   GITHUB_REPO       예: hanyj123-cmd/SermonNotes
 //   GITHUB_REF        (선택) 실행할 브랜치. 비워 두면 main
 
-const SERVER_VERSION = '2027.1';
+const SERVER_VERSION = '2027.2';
 
 const NOTES_SHEET = 'Notes';
 const NOTE_HEADERS = ['user_sub', 'email', 'video_id', 'memo', 'answers_json', 'checks_json', 'updated_at', 'fields_json', 'marks_json'];
+const MAX_MARKS = 500; // 하루 본문에 남길 수 있는 형광펜 · 밑줄 · 메모 조각 수
+const MARK_COLORS = ['yellow', 'green', 'pink', 'sky', 'orange', 'purple', 'red', 'blue'];
 const MAX_FIELDS = 80; // 모드별 개인 기록(묵상 답, 삶의 적용, 소그룹 메모 등) 칸 수
 const MAX_FIELD_LEN = 5000;
 const MAX_MEMO = 20000;
@@ -230,6 +232,16 @@ function handleNotes(action, body) {
         lock.releaseLock();
       }
     }
+    if (action === 'notes_list') return notesList(user);
+    if (action === 'notes_marks_save') {
+      const lock = LockService.getScriptLock();
+      lock.waitLock(20000);
+      try {
+        return marksSave(user, body);
+      } finally {
+        lock.releaseLock();
+      }
+    }
     if (action === 'notes_save') {
       const lock = LockService.getScriptLock();
       lock.waitLock(20000);
@@ -376,6 +388,65 @@ function notesSave(user, body) {
 }
 
 
+// 형광펜·밑줄·메모 (marks_json). 본인 것만, 하루 본문 단위로 통째로 저장합니다.
+function cleanMarks(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  const idRe = /^[\w-]{1,48}$/;
+  for (let i = 0; i < list.length && out.length < MAX_MARKS; i++) {
+    const m = list[i] || {};
+    const s = Number(m.s);
+    const e = Number(m.e);
+    if (!idRe.test(String(m.id || '')) || !idRe.test(String(m.g || '')) || !/^[a-z0-9]{1,20}$/.test(String(m.k || ''))) continue;
+    if (!(s >= 0 && e > s && e <= 100000 && Math.floor(s) === s && Math.floor(e) === e)) continue;
+    if (m.st !== 'hl' && m.st !== 'ul') continue;
+    if (MARK_COLORS.indexOf(String(m.c)) < 0) continue;
+    out.push({
+      id: String(m.id), g: String(m.g), k: String(m.k), s: s, e: e,
+      q: String(m.q || '').slice(0, 400), st: m.st, c: String(m.c),
+      n: String(m.n || '').slice(0, 2000), at: String(m.at || '').slice(0, 30),
+    });
+  }
+  return out;
+}
+
+function marksSave(user, body) {
+  const videoId = checkVideoId(body.video_id);
+  const json = JSON.stringify(cleanMarks(body.marks));
+  if (json.length > MAX_CELL) throw new Error('이 본문에 남긴 표시·메모가 너무 많습니다. 몇 개를 지워 주세요.');
+  const sh = getNotesSheet();
+  const found = findNoteRow(sh, user.sub, videoId);
+  const stamp = new Date().toISOString();
+  if (found) {
+    sh.getRange(found, 7).setNumberFormat('@').setValues([[stamp]]);
+    sh.getRange(found, 9).setNumberFormat('@').setValues([[json]]);
+  } else {
+    const range = sh.getRange(sh.getLastRow() + 1, 1, 1, NOTE_HEADERS.length);
+    range.setNumberFormat('@');
+    range.setValues([[user.sub, user.email, videoId, '', '[]', '[]', stamp, '{}', json]]);
+  }
+  return { ok: true };
+}
+
+// 내가 무엇이든 남긴 날 목록 (묵상 달력용)
+function notesList(user) {
+  const sh = getNotesSheet();
+  const last = sh.getLastRow();
+  if (last < 2) return { ok: true, items: [] };
+  const vals = sh.getRange(2, 1, last - 1, NOTE_HEADERS.length).getValues();
+  const items = [];
+  vals.forEach(function (r) {
+    if (String(r[0]) !== user.sub) return;
+    const hasMemo = String(r[3] || '').trim() !== '';
+    const hasAnswer = parseJsonArray(r[4]).some(function (x) { return x && String(x.a || '').trim() !== ''; });
+    const hasCheck = parseJsonArray(r[5]).some(function (x) { return x && x.done; });
+    const hasField = Object.keys(parseJsonObject(r[7])).length > 0;
+    const hasMark = parseJsonArray(r[8]).length > 0;
+    if (hasMemo || hasAnswer || hasCheck || hasField || hasMark) items.push({ video_id: String(r[2]), updated_at: String(r[6] || '') });
+  });
+  return { ok: true, items: items };
+}
+
 /* ---------- 지금 동기화 (GitHub Actions 실행) ---------- */
 
 const GH_WORKFLOW = 'sync.yml';
@@ -451,7 +522,7 @@ function syncStatus() {
 }
 
 
-// GitHub Actions(sync.yml)에 실행을 요청합니다. categories: daily(설명·퀴즈 만들기) · dawn_video(새벽설교) · none(시트 내용을 사이트에 반영만)
+// GitHub Actions(sync.yml)에 실행을 요청합니다. categories: daily(일독 · 묵상 · 주석 만들기) · life(생명의 삶 묵상만) · dawn_video(새벽설교) · none(시트 내용을 사이트에 반영만)
 function dispatchSync(categories, extra) {
   const inputs = Object.assign({ categories: categories }, extra || {});
   ghRequest('post', '/actions/workflows/' + GH_WORKFLOW + '/dispatches', { ref: prop('GITHUB_REF') || 'main', inputs: inputs });
@@ -479,7 +550,7 @@ function syncRun(body) {
   const extra = {};
   if (dates.length) extra.daily_dates = dates.join(',');
   if (dates.length && (body.force === true || body.daily_force === true)) extra.daily_force = 'true';
-  dispatchSync('daily', extra);
+  dispatchSync(body.life === true ? 'life' : 'daily', extra);
   return { ok: true, dates: dates };
 }
 
