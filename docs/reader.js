@@ -29,35 +29,92 @@ function scriptureView(id, { onVerse = null } = {}) {
   return { el, show, listButton: marks.listButton };
 }
 
-/* ---------- 주석 ---------- */
+/* ---------- 주석 ----------
+   허락을 받고 로그인한 사람에게만 보여 주는 글입니다. 파일은 잠겨 있고(scripts/comm-pack.mjs), 여는 열쇠는 로그인한 사람에게만 서버가 줍니다. */
 const COMM = new Map();
-async function loadComm(k) {
-  if (!COMM.has(k)) {
-    const r = await fetch(`data/comm/${k}.json?t=${Math.floor(Date.now() / 600000)}`).catch(() => null);
-    if (!r || !r.ok) return null; // 아직 없는 장은 기억하지 않고 다음에 다시 찾습니다
-    COMM.set(k, await r.json());
+const COMM_KEY = 'sn-comm';
+let commKeyAsk = null;
+const commFail = (code) => Object.assign(new Error(code), { code });
+/** 열쇠: 이 기기에 둔 것 → 서버. fresh = 두었던 열쇠가 맞지 않을 때 다시 받기 */
+async function commKey(fresh = false) {
+  if (!auth.token) throw commFail('login');
+  let raw = '';
+  try {
+    raw = fresh ? '' : localStorage.getItem(COMM_KEY) || '';
+  } catch {
+    /* 저장 불가 환경 */
   }
-  return COMM.get(k);
+  if (!raw) {
+    const r = await (commKeyAsk ||= notesCall('notes_comm_key').catch(() => ({ ok: false, offline: true })).finally(() => (commKeyAsk = null)));
+    if (!r.ok || !r.key) throw commFail(r.code === 'auth' ? 'login' : r.code === 'forbidden' ? 'forbidden' : r.offline ? 'offline' : 'server');
+    raw = r.key;
+    try {
+      localStorage.setItem(COMM_KEY, raw);
+    } catch {
+      /* 저장 불가 환경 */
+    }
+  }
+  return crypto.subtle.importKey('raw', Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['decrypt']);
+}
+async function loadComm(k) {
+  if (!auth.token) throw commFail('login'); // 로그아웃한 뒤에는 열어 두었던 것도 보이지 않게
+  if (COMM.has(k)) return COMM.get(k);
+  if (typeof DecompressionStream === 'undefined') throw commFail('oldios');
+  const key = await commKey();
+  const r = await fetch(`data/comm/${k}.bin?v=1`).catch(() => null);
+  if (!r) throw commFail('offline');
+  if (r.status === 404) return null;
+  if (!r.ok) throw commFail('offline');
+  const buf = await r.arrayBuffer();
+  const open = (x) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, x, buf.slice(12));
+  const zip = await open(key).catch(async () => open(await commKey(true)).catch(() => Promise.reject(commFail('server'))));
+  const c = JSON.parse(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  COMM.set(k, c);
+  return c;
 }
 const refText = (k, a, b) => `${chapterOf(k).c}:${a}${b > a ? `-${b}` : ''}`;
+const COMM_WHY = {
+  login: ['주석은 로그인하면 볼 수 있어요', '매튜 헨리 주석과 절별 주석이 본문 옆에 열려요.'],
+  forbidden: ['이 계정으로는 주석을 볼 수 없어요', '허용된 구글 계정으로 다시 로그인해 주세요.'],
+  server: ['주석을 준비하고 있어요', '곧 볼 수 있어요. 조금 뒤에 다시 열어 주세요.'],
+  offline: ['주석을 불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.'],
+  oldios: ['이 기기에서는 주석을 열 수 없어요', '아이패드나 아이폰을 16.4보다 새 버전으로 업데이트하면 볼 수 있어요.'],
+};
+/** 문단 하나: 「1. (1) 첫째」 같은 번호와 절별 주석의 「낱말 -」 을 굵게 */
+function commPara(kind, raw) {
+  const t = raw.replace(/\(\*\s*,\s*/g, '(').replace(/\s?\(\*\s*\)/g, ''); // 원어 글자가 빠진 자리 「(* )」 지우기
+  const m = /^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\.?|[IVX]+\.|\d+\.|\(\d+\.?\)|\[\d+\.?\]|첫째|둘째|셋째|넷째|다섯째)\s*/.exec(t);
+  if (m) return h('p', { class: /^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]/.test(m[1]) ? 'cm-1' : '' }, h('b', { text: m[1] }), ` ${t.slice(m[0].length)}`);
+  const w = kind === 'v' && /^(?:•\s*)?(.{1,44}?)\s*(?:-{1,4}|―)\s+/.exec(t);
+  if (w && !/[.?!]\s/.test(w[1])) return h('p', {}, h('b', { text: w[1] }), ` ${t.slice(w[0].length)}`);
+  return h('p', { text: t.replace(/^•\s*/, '') });
+}
 /** segs = [{ k, a, b }] 가운데 kind('mh' 매튜 헨리 | 'v' 절별) 주석 */
 async function commNodes(kind, segs) {
   const out = [];
-  let missing = 0;
-  for (const s of segs) {
-    const c = await loadComm(s.k);
-    if (!c || !c[kind]) {
-      missing++;
-      continue;
+  try {
+    for (const s of segs) {
+      const c = await loadComm(s.k);
+      const intro = c && c[`${kind}0`];
+      if (intro && !(s.a > 1)) out.push(h('details', { class: 'cm-intro' }, h('summary', { text: `${chapterOf(s.k).name} 전체 소개` }), intro.map((p) => commPara(kind, p))));
+      for (const x of (c && c[kind]) || []) {
+        if (x.b < s.a || x.a > s.b) continue;
+        const ref = kind === 'v' && segs.length === 1 && x.b <= x.a ? `${x.a}절` : refText(s.k, x.a, Math.min(x.b, 200));
+        out.push(h('section', { class: `cm cm-${kind}`, 'data-r': `${s.k}:${x.a}:${x.b}`, 'data-ref': ref }, h('h3', {}, h('span', { class: 'cm-ref', text: ref }), x.t ? ` ${x.t}` : ''), x.p.map((p) => commPara(kind, p))));
+      }
     }
-    for (const x of c[kind]) {
-      const over = !x.a; // 장 전체를 여는 글
-      if (over ? s.a > 1 : x.b < s.a || x.a > s.b) continue;
-      out.push(h('section', { class: `cm cm-${kind}`, 'data-r': `${s.k}:${x.a || 0}:${x.b || 0}` }, h('h3', {}, over ? `${chapterOf(s.k).ref} 전체` : h('span', { class: 'cm-ref', text: kind === 'v' && segs.length === 1 && x.b <= x.a ? `${x.a}절` : refText(s.k, x.a, x.b) }), x.t && !over ? ` ${x.t}` : ''), x.p.map((p) => h('p', { text: p }))));
-    }
+  } catch (e) {
+    const [t, d] = COMM_WHY[e.code] || COMM_WHY.offline;
+    return [h('div', { class: 'cm-none' }, h('strong', { text: t }), h('p', { text: d }), e.code === 'login' ? h('button', { type: 'button', class: 'btn primary', onclick: openAccountSheet }, '로그인하기') : null)];
   }
-  if (!out.length) return [h('p', { class: 'meta', text: missing ? '이 본문의 주석은 아직 준비하고 있어요. 날마다 조금씩 채워져요.' : '이 구절의 주석이 없어요.' })];
-  out.push(h('p', { class: 'meta cm-credit', text: kind === 'mh' ? '매튜 헨리(1662-1714)의 영어 주석을 AI가 쉬운 우리말로 간추려 옮겼어요.' : 'AI가 성경 본문과 매튜 헨리 주석을 바탕으로 썼어요. 깊이 공부할 때는 목사님과 주석책을 함께 참고하세요.' }));
+  const secs = out.filter((x) => x.matches('.cm'));
+  if (!secs.length) return [h('p', { class: 'meta', text: '이 구절에는 이 주석이 없어요. 다른 주석을 눌러 보세요.' })];
+  // 매튜 헨리는 한 단락이 길어서, 위에서 단락을 골라 바로 갈 수 있게 합니다
+  if (kind === 'mh' && secs.length > 1) out.unshift(h('nav', { class: 'cm-jump', 'aria-label': '단락 고르기' }, secs.map((s) => h('button', { type: 'button', onclick: () => {
+    const box = s.closest('.rd-side, .sheet');
+    box.scrollTo({ top: s.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 70, behavior: 'smooth' });
+  } }, s.dataset.ref))));
+  out.push(h('p', { class: 'meta cm-credit', text: kind === 'mh' ? '매튜 헨리 주석. 허락을 받고 싣습니다.' : '절별 주석. 허락을 받고 싣습니다.' }));
   return out;
 }
 
@@ -72,10 +129,12 @@ function sidePanel(firstLabel, firstContent) {
   const el = h('aside', { class: 'rd-side', 'aria-label': firstLabel }, seg, box);
   const drawSeg = (target, list, cur, pick) => target.replaceChildren(...list.map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => pick(k) }, t)));
   const scrollTo = (root, scroller, k, n) => {
-    const hit = [...root.querySelectorAll('.cm')].find((x) => {
+    // 그 절을 다루는 것 가운데 가장 좁은 것 (여러 절을 묶은 글보다 그 절만 다룬 글 먼저)
+    const wide = (x) => { const [, a, b] = x.dataset.r.split(':').map(Number); return b - a; };
+    const hit = [...root.querySelectorAll('.cm')].filter((x) => {
       const [kk, a, b] = x.dataset.r.split(':');
-      return kk === k && Number(a) && Number(a) <= n && Number(b) >= n;
-    });
+      return kk === k && Number(a) <= n && Number(b) >= n;
+    }).sort((x, y) => wide(x) - wide(y))[0];
     if (!hit) return;
     scroller.scrollTo({ top: hit.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 70, behavior: 'smooth' });
     hit.classList.add('cm-hit');

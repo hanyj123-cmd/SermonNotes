@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// 성경일독 · 생명의 삶 묵상 · 주석 자료를 날마다 준비해서 사이트(docs/data)로 내보냅니다.
-//   CATEGORIES=daily       빠진 것을 Gemini 로 만들기: ① 일독 여드레치 ② 묵상 여드레치 ③ 그 본문들의 주석 ④ 지난 묵상 (DATES 로 날짜 지정, FORCE=true 면 다시 만들기)
+// 성경일독 · 생명의 삶 묵상 자료를 날마다 준비해서 사이트(docs/data)로 내보냅니다.
+//   CATEGORIES=daily       빠진 것을 Gemini 로 만들기: ① 일독 여드레치 ② 묵상 여드레치 ③ 지난 묵상 (DATES 로 날짜 지정, FORCE=true 면 다시 만들기)
 //   CATEGORIES=life        생명의 삶 묵상만 (DATES · FORCE 같음)
 //   CATEGORIES=dawn_video  그날의 새벽설교 연결 (없는 날은 정해 둔 채널에서)
 //   CATEGORIES=none        새로 만들지 않고 시트 내용을 사이트에 반영만
@@ -10,7 +10,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { torontoDate, torontoHour, isDate, isSunday, fetchReading, fetchPassage } from './lib/daily.mjs';
 import { lifeSegs, parsePlanCsv, buildLife } from './lib/life.mjs';
-import { henry, buildComm } from './lib/comm.mjs';
 import { createGemini, isGeminiModel, GEMINI_DEFAULT_MODEL } from './lib/gemini.mjs';
 import { buildGuide, checkGuide } from './lib/guide.mjs';
 import { dawnPlaylistId, findDawnUpdates, findOtherSermon } from './lib/dawn.mjs';
@@ -53,7 +52,7 @@ export function sheetStore(sheets, id) {
   };
 }
 
-export async function run({ store, ai, youtubeKey = '', categories = ['daily'], dates = [], force = false, outDir, now = new Date(), log = console.log, fetchDay = fetchReading, fetchImpl = fetch, seeds = {}, defaults = { channels: [], music: [] }, aiProblem = '', lifeDir = null, commDir = null, henryDir = null, fetchPart = fetchPassage, minutes = 60, workers = 3 }) {
+export async function run({ store, ai, youtubeKey = '', categories = ['daily'], dates = [], force = false, outDir, now = new Date(), log = console.log, fetchDay = fetchReading, fetchImpl = fetch, seeds = {}, defaults = { channels: [], music: [] }, aiProblem = '', lifeDir = null, fetchPart = fetchPassage, minutes = 60, workers = 3 }) {
   const started = Date.now();
   const late = () => Date.now() - started > minutes * 60_000;
   const year = (f) => path.join(outDir, f);
@@ -121,9 +120,9 @@ export async function run({ store, ai, youtubeKey = '', categories = ['daily'], 
     if (failed.length) log(`::warning::설명과 퀴즈를 만들지 못한 날이 있습니다 (${failed.map((f) => f[0]).join(', ')})`);
   }
 
-  /* ---------- 생명의 삶 묵상 · 주석 ---------- */
+  /* ---------- 생명의 삶 묵상 ---------- */
   if (lifeDir && (categories.includes('daily') || categories.includes('life'))) {
-    await runLife({ ai, categories, dates, force, now, log, fetchImpl, fetchPart, late, workers, lifeDir, commDir, henryDir, books, yearKeys: keysOf });
+    await runLife({ ai, dates, force, now, log, fetchImpl, fetchPart, late, workers, lifeDir, books });
   }
 
   /* ---------- 그날 설교 ---------- */
@@ -177,13 +176,11 @@ export async function run({ store, ai, youtubeKey = '', categories = ['daily'], 
   return index;
 }
 
-/** 묵상 자료와 주석: 파일(docs/data/life · docs/data/comm)이 곧 원본입니다. 하나 만들 때마다 바로 씁니다 */
-export async function runLife({ ai, categories, dates, force, now, log, fetchImpl, fetchPart, late, workers, lifeDir, commDir, henryDir, books, yearKeys }) {
+/** 묵상 자료: 파일(docs/data/life)이 곧 원본입니다. 하나 만들 때마다 바로 씁니다 */
+export async function runLife({ ai, dates, force, now, log, fetchImpl, fetchPart, late, workers, lifeDir, books }) {
   const life = (f) => path.join(lifeDir, f);
   fs.mkdirSync(life('g'), { recursive: true });
-  fs.mkdirSync(commDir, { recursive: true });
   const byName = new Map([...books.values()].map((b) => [b.name, b.b]));
-  const refOf = (k) => `${books.get(Number(k.split('.')[0])).name} ${k.split('.')[1]}${k.startsWith('19.') ? '편' : '장'}`;
 
   // 본문표: 구글 시트가 「링크가 있는 모든 사용자 보기」면 새로 받아 합치고, 아니면 가지고 있는 표를 씁니다
   const plan = readJson(life('schedule.json'), { days: {} });
@@ -211,10 +208,8 @@ export async function runLife({ ai, categories, dates, force, now, log, fetchImp
   const past = picked ? [] : all.filter((d) => d < today).reverse();
   const needLife = (list) => list.filter((d) => !has(d) || (force && picked));
   const segsOf = (d) => lifeSegs(plan.days[d], byName) || [];
-  const hasComm = (k) => fs.existsSync(path.join(commDir, `${k}.json`));
 
   const jobs = [];
-  const queued = new Set();
   const addLife = (list) => needLife(list).forEach((d) => jobs.push({ name: `${d} ${plan.days[d]}`, run: async () => {
     const i = all.indexOf(d);
     const reading = (await Promise.all(segsOf(d).map((s) => fetchPart(s)))).filter(Boolean);
@@ -223,33 +218,15 @@ export async function runLife({ ai, categories, dates, force, now, log, fetchImp
     fs.writeFileSync(life(`g/${d}.json`), JSON.stringify({ r: plan.days[d], ...guide }));
     return `「${guide.t}」 (뺀 문제 ${dropped}개)`;
   } }));
-  const addComm = (ks) => ks.forEach((k) => {
-    if (hasComm(k) || queued.has(k)) return;
-    queued.add(k);
-    jobs.push({ name: `주석 ${refOf(k)}`, run: async () => {
-      const reading = await fetchPart({ k });
-      if (!reading) throw new Error('본문을 받지 못했습니다');
-      const c = await buildComm(k, refOf(k), reading, henry(henryDir, k), { ai, log });
-      fs.writeFileSync(path.join(commDir, `${k}.json`), JSON.stringify({ ...c, by: ai.model, at: new Date().toISOString().slice(0, 10) }));
-      return `매튜 헨리 ${c.mh.length}단락, 절별 ${c.v.length}개`;
-    } });
-  });
   addLife(soon);
-  if (!picked) {
-    if (categories.includes('daily')) {
-      const days = Array.from({ length: AHEAD_DAYS + 1 }, (_, i) => torontoDate(i, now));
-      for (const d of days) addComm([...segsOf(d).map((s) => s.k), ...yearKeys(d)]); // 가까운 날부터
-    }
-    addLife(past);
-    if (categories.includes('daily')) for (const d of past) addComm(segsOf(d).map((s) => s.k));
-  }
+  if (!picked) addLife(past);
 
   let made = 0;
   let error = '';
   let bad = 0;
   if (jobs.length && !ai) error = 'Gemini 키가 없습니다';
   else {
-    log(`🌿 묵상 · 주석 만들 것 ${jobs.length}개`);
+    log(`🌿 묵상 만들 것 ${jobs.length}개`);
     await Promise.all(Array.from({ length: workers }, async () => {
       while (jobs.length && !late() && bad < 4) {
         const job = jobs.shift();
@@ -268,7 +245,7 @@ export async function runLife({ ai, categories, dates, force, now, log, fetchImp
   }
   const days = all.filter(has);
   fs.writeFileSync(life('index.json'), JSON.stringify({ days, left: jobs.length, made, error }));
-  log(`🌿 묵상 ${days.length}일, 주석 ${fs.readdirSync(commDir).filter((f) => /^\d/.test(f)).length}장이 준비되어 있습니다`);
+  log(`🌿 묵상 ${days.length}일이 준비되어 있습니다`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
@@ -291,8 +268,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     force: env.FORCE === 'true',
     outDir: path.join(ROOT, 'docs/data/year'),
     lifeDir: path.join(ROOT, 'docs/data/life'),
-    commDir: path.join(ROOT, 'docs/data/comm'),
-    henryDir: path.join(ROOT, 'scripts/mhenry'),
     seeds: readJson(path.join(ROOT, 'scripts/seed-guides.json'), {}),
     defaults: readJson(path.join(ROOT, 'scripts/year-defaults.json'), { channels: [], music: [] }),
   });

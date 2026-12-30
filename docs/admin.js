@@ -106,7 +106,7 @@ async function admToday() {
       missing.length ? admButton(`빠진 ${missing.length}일 만들기`, make(missing, false), 'btn primary big') : null,
     ),
     L.plan
-      ? h('section', {}, h('h2', { text: '생명의 삶 묵상' }), life.error ? h('p', { class: 'notice alert', text: `지난번에 만들지 못한 것이 있어요. ${life.error}` }) : null, h('p', { class: 'meta', text: `묵상 ${life.days.length}일이 준비됐어요. 본문표는 ${dateLabel(L.plan.last)}까지 있어요.${life.left ? ` 묵상과 주석 ${life.left}개는 다음 실행 때 이어서 만들어요.` : ''}` }), h('ul', { class: 'adm-list' }, days.filter((d) => L.plan.days[d]).map((d) => {
+      ? h('section', {}, h('h2', { text: '생명의 삶 묵상' }), life.error ? h('p', { class: 'notice alert', text: `지난번에 만들지 못한 것이 있어요. ${life.error}` }) : null, h('p', { class: 'meta', text: `묵상 ${life.days.length}일이 준비됐어요. 본문표는 ${dateLabel(L.plan.last)}까지 있어요.${life.left ? ` 묵상 ${life.left}개는 다음 실행 때 이어서 만들어요.` : ''}` }), h('ul', { class: 'adm-list' }, days.filter((d) => L.plan.days[d]).map((d) => {
           const on = life.days.includes(d);
           const go = (force) => async () => {
             if (force && !confirm(`${dateLabel(d)} 묵상을 지우고 새로 만들까요?`)) return;

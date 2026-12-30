@@ -266,6 +266,7 @@ function clearSession() {
   if (typeof gameState !== 'undefined') gameState = null; // 다른 사람이 로그인하면 그 사람 게임 기록을 새로 받습니다
   try {
     localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem('sn-comm'); // 주석을 여는 열쇠
   } catch {
     /* 무시 */
   }
@@ -421,7 +422,7 @@ function openAccountSheet() {
     return;
   }
   const slot = h('div', { class: 'g-slot' }, h('p', { class: 'meta', text: '로그인 단추를 불러오는 중…' }));
-  openSheet('로그인', h('p', { text: '구글 계정으로 로그인하면 도장과 노트, 게임 기록이 저장되고 다른 기기에서도 이어서 볼 수 있어요.' }), slot, h('p', { class: 'meta sheet-foot' }, h('a', { href: '#/admin', text: '관리' })));
+  openSheet('로그인', h('p', { text: '구글 계정으로 로그인하면 주석을 볼 수 있고, 도장과 노트, 게임 기록이 저장돼 다른 기기에서도 이어서 볼 수 있어요.' }), slot, h('p', { class: 'meta sheet-foot' }, h('a', { href: '#/admin', text: '관리' })));
   let tries = 0;
   (function draw() {
     if (!slot.isConnected) return;

@@ -8,11 +8,16 @@
 //   ALLOWED_EMAILS    쓸 수 있는 구글 계정 (쉼표로 구분). 비워 두면 구글 계정이 있는 누구나 가능
 //   SESSION_SECRET    (자동 생성) 30일 로그인 유지용 서명 비밀키
 //   PUSH_PRIVATE      (자동 생성) 알림을 보낼 때 쓰는 서명 비밀키. 지우면 모두 알림을 다시 켜야 합니다.
+//   COMM_KEY          (자동 저장) 잠긴 주석 파일을 여는 열쇠. 로그인한 사람에게만 건넵니다.
 //   GITHUB_TOKEN      관리 화면의 "다시 만들기"와 날마다 자동 만들기에 쓰는 GitHub 토큰 (이 저장소의 Actions 읽기/쓰기만)
 //   GITHUB_REPO       예: hanyj123-cmd/SermonNotes
 //   GITHUB_REF        (선택) 실행할 브랜치. 비워 두면 main
 
-const SERVER_VERSION = '2027.3';
+const SERVER_VERSION = '2027.4';
+
+// 주석을 여는 열쇠. 저장소에는 늘 비워 둡니다 (누구나 볼 수 있는 곳이라서). 한 번이라도 채워서 배포하면
+// 스크립트 속성 COMM_KEY 로 옮겨 두고, 그 뒤에는 비어 있는 새 코드를 붙여 넣어도 그대로 이어집니다.
+const COMM_KEY_ONCE = '';
 
 const NOTES_SHEET = 'Notes';
 const NOTE_HEADERS = ['user_sub', 'email', 'video_id', 'memo', 'answers_json', 'checks_json', 'updated_at', 'fields_json', 'marks_json'];
@@ -223,6 +228,7 @@ function handleNotes(action, body) {
   }
   try {
     if (action === 'notes_get') return notesGet(user, body);
+    if (action === 'notes_comm_key') return commKey();
     if (action.indexOf('notes_alarm_') === 0) {
       const lock = LockService.getScriptLock();
       lock.waitLock(20000);
@@ -255,6 +261,13 @@ function handleNotes(action, body) {
   } catch (err) {
     return { ok: false, error: String(err && err.message ? err.message : err) };
   }
+}
+
+// 주석(매튜 헨리 · 절별)은 허락을 받고 로그인한 사람에게만 보여 줍니다. 파일은 잠겨 있고 열쇠는 여기에만 있습니다.
+function commKey() {
+  if (COMM_KEY_ONCE && prop('COMM_KEY') !== COMM_KEY_ONCE) PropertiesService.getScriptProperties().setProperty('COMM_KEY', COMM_KEY_ONCE);
+  const key = prop('COMM_KEY');
+  return key ? { ok: true, key: key } : { ok: false, code: 'nokey', error: '주석 열쇠가 아직 없습니다.' };
 }
 
 function getNotesSheet() {

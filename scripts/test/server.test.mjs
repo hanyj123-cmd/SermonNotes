@@ -159,3 +159,15 @@ test('알림: 예약하고, 읽은 사람은 빼고, 서명이 맞고, 없어진
   assert.equal(S.fetched.length, 0, '하루에 한 번만');
   assert.ok(S.ctx.planAutoSync().length >= 3);
 });
+
+test('주석 열쇠는 로그인한 사람에게만, 한 번 넣으면 계속', () => {
+  assert.equal(server().post('notes_comm_key').code, 'auth');
+  const S = server();
+  assert.equal(S.post('notes_comm_key', { session: S.login('u1') }).code, 'nokey');
+  const T = server('2027-01-04T12:30:00Z', { COMM_KEY: 'k1' });
+  assert.equal(T.post('notes_comm_key', { session: T.login('u1') }).key, 'k1');
+  const code = CODE.replace("const COMM_KEY_ONCE = '';", "const COMM_KEY_ONCE = 'k2';");
+  vm.runInContext(code.match(/const COMM_KEY_ONCE[^\n]*/)[0].replace('const COMM_KEY_ONCE', 'var once') + code.match(/function commKey\(\) \{[\s\S]*?\n\}/)[0].replaceAll('COMM_KEY_ONCE', 'once'), T.ctx);
+  assert.equal(T.post('notes_comm_key', { session: T.login('u1') }).key, 'k2');
+  assert.equal(T.props.COMM_KEY, 'k2');
+});

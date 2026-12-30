@@ -132,7 +132,9 @@ test('설교 제목', () => {
 
 /* ---------- 생명의 삶 · 주석 ---------- */
 import { lifeSegs, parsePlanCsv, checkLife } from '../lib/life.mjs';
-import { henry, checkVerses } from '../lib/comm.mjs';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { span, seal } from '../comm-pack.mjs';
 import { runLife } from '../sync.mjs';
 import { createGemini, otherFlash } from '../lib/gemini.mjs';
 const books = new Map(JSON.parse(fs.readFileSync(path.join(DATA, 'books.json'), 'utf8')).map((b) => [b.b, b]));
@@ -145,31 +147,38 @@ test('묵상 본문표의 모든 구절을 읽을 수 있다', () => {
   assert.deepEqual(parsePlanCsv('날짜,구절표기\n2027-02-01,누가복음 9:1-6,\n2027-02-02,<b>x</b>\n', names), { '2027-02-01': '누가복음 9:1-6' });
 });
 
-test('매튜 헨리 원문을 단락으로 읽는다', () => {
-  const s = henry(path.resolve(import.meta.dirname, '../mhenry'), '45.10');
-  assert.ok(s[0].over);
-  assert.deepEqual([s[1].a, s[1].b, s[2].a, s[2].b], [1, 11, 12, 21]);
-  assert.throws(() => checkVerses({ v: [{ a: 1, b: 1, p: ['x'] }] }, { verses: [1, 2, 3, 4].map((n) => ({ n })) }), /빠진 절/);
+test('주석: 구절 범위를 읽고, 잠근 파일은 브라우저 방식으로 열린다', async () => {
+  assert.deepEqual([span('1:1-2', 1), span('2:3하-6', 2), span('9:23,24', 9), span('11:1;삼하5:1', 11), span('1:9~18', 1), span('13:1-14:45', 13), span('13:1-14:45', 14)], [[1, 2], [3, 6], [23, 24], [1, 1], [9, 18], [1, 999], [1, 45]]);
+  const key = crypto.randomBytes(32);
+  const f = seal({ v: [{ a: 1, b: 1, p: ['뜻'] }] }, key);
+  const k = await crypto.webcrypto.subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt']);
+  const zip = await crypto.webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: f.subarray(0, 12) }, k, f.subarray(12));
+  assert.equal(JSON.parse(zlib.gunzipSync(Buffer.from(zip)).toString()).v[0].p[0], '뜻');
 });
 
-test('묵상과 주석을 만들고, 다시 돌리면 있는 것은 건너뛴다', async () => {
+test('공개 저장소에 열쇠나 잠그지 않은 주석이 없다', () => {
+  const root = path.resolve(import.meta.dirname, '../..');
+  assert.match(fs.readFileSync(path.join(root, 'apps-script/Code.gs'), 'utf8'), /const COMM_KEY_ONCE = '';/);
+  const files = fs.readdirSync(path.join(root, 'docs/data/comm'));
+  assert.equal(files.length, 1189);
+  assert.ok(files.every((x) => /^\d+\.\d+\.bin$/.test(x)));
+});
+
+test('묵상을 만들고, 다시 돌리면 있는 것은 건너뛴다', async () => {
   const lifeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'life-'));
-  const commDir = path.join(lifeDir, 'comm');
   fs.writeFileSync(path.join(lifeDir, 'schedule.json'), JSON.stringify({ days: { '2026-12-29': '누가복음 1:67-80', '2026-12-30': '누가복음 2:1-7' } }));
   let calls = 0;
   let n = 0;
   const ai = { model: 'm', async ask(sys, user) {
     calls++;
     if (/검토자/.test(sys)) return { a: user.split('--- 끝 ---')[1].trim().split(/\n\n/).map((b) => Number(/(\d)\) 맞음/.exec(b)[1])) };
-    if (/매튜 헨리가 영어로/.test(user)) return { s: [...user.matchAll(/=== 단락 (\d+)/g)].map((m) => ({ i: Number(m[1]), t: '제목', p: ['글이에요.'] })), v: [{ a: 1, b: 7, p: ['뜻이에요.'] }] };
     return { t: '제목', p: '줄거리', g: ['하나', '둘'], w: [['말', '뜻']], th: ['가?', '나?'], ap: ['하기 하나', '하기 둘', '하기 셋'], pr: ['하나님 아버지,', '예수님의 이름으로 기도합니다. 아멘.'], q: Array.from({ length: 8 }, () => ({ k: '42.1', q: `물음 ${++n}?`, o: [`맞음${n}`, `다름${n}`, `아님${n}`, `틀림${n}`], a: 0, y: '1절이에요.' })) };
   } };
-  const o = { ai, categories: ['daily'], dates: [], force: false, now, log: () => {}, fetchImpl: async () => ({ ok: false }), fetchPart: async ({ k }) => ({ k, book: '누가복음', chapter: 1, verses: [1, 2, 3, 4, 5, 6, 7].map((v) => ({ n: v, text: `절 ${v}` })) }), late: () => false, workers: 2, lifeDir, commDir, henryDir: path.resolve(import.meta.dirname, '../mhenry'), books, yearKeys: () => [] };
+  const o = { ai, dates: [], force: false, now, log: () => {}, fetchImpl: async () => ({ ok: false }), fetchPart: async ({ k }) => ({ k, book: '누가복음', chapter: 1, verses: [1, 2, 3, 4, 5, 6, 7].map((v) => ({ n: v, text: `절 ${v}` })) }), late: () => false, workers: 2, lifeDir, books };
   await runLife(o);
   const idx = JSON.parse(fs.readFileSync(path.join(lifeDir, 'index.json'), 'utf8'));
-  assert.deepEqual(idx, { days: ['2026-12-29', '2026-12-30'], left: 0, made: 4, error: '' });
+  assert.deepEqual(idx, { days: ['2026-12-29', '2026-12-30'], left: 0, made: 2, error: '' });
   assert.equal(checkLife(JSON.parse(fs.readFileSync(path.join(lifeDir, 'g/2026-12-29.json'), 'utf8'))).q.length, 5);
-  assert.ok(fs.existsSync(path.join(commDir, '42.2.json')));
   const before = calls;
   await runLife(o);
   assert.equal(calls, before);

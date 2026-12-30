@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       categories:
-        description: 'daily = 일독·묵상·주석 만들기 / life = 묵상만 / dawn_video = 새벽설교 / none = 시트 내용을 사이트에 반영만'
+        description: 'daily = 일독·묵상 만들기 / life = 묵상만 / dawn_video = 새벽설교 / none = 시트 내용을 사이트에 반영만'
         required: false
         default: 'daily'
       daily_dates:
