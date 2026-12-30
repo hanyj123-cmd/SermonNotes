@@ -161,8 +161,7 @@ test('묵상과 주석을 만들고, 다시 돌리면 있는 것은 건너뛴다
   const ai = { model: 'm', async ask(sys, user) {
     calls++;
     if (/검토자/.test(sys)) return { a: user.split('--- 끝 ---')[1].trim().split(/\n\n/).map((b) => Number(/(\d)\) 맞음/.exec(b)[1])) };
-    if (/매튜 헨리가 영어로/.test(user)) return { s: [...user.matchAll(/=== 단락 (\d+)/g)].map((m) => ({ i: Number(m[1]), t: '제목', p: ['글이에요.'] })) };
-    if (/절별 주석을/.test(user)) return { v: [{ a: 1, b: 7, p: ['뜻이에요.'] }] };
+    if (/매튜 헨리가 영어로/.test(user)) return { s: [...user.matchAll(/=== 단락 (\d+)/g)].map((m) => ({ i: Number(m[1]), t: '제목', p: ['글이에요.'] })), v: [{ a: 1, b: 7, p: ['뜻이에요.'] }] };
     return { t: '제목', p: '줄거리', g: ['하나', '둘'], w: [['말', '뜻']], th: ['가?', '나?'], ap: ['하기 하나', '하기 둘', '하기 셋'], pr: ['하나님 아버지,', '예수님의 이름으로 기도합니다. 아멘.'], q: Array.from({ length: 8 }, () => ({ k: '42.1', q: `물음 ${++n}?`, o: [`맞음${n}`, `다름${n}`, `아님${n}`, `틀림${n}`], a: 0, y: '1절이에요.' })) };
   } };
   const o = { ai, categories: ['daily'], dates: [], force: false, now, log: () => {}, fetchImpl: async () => ({ ok: false }), fetchPart: async ({ k }) => ({ k, book: '누가복음', chapter: 1, verses: [1, 2, 3, 4, 5, 6, 7].map((v) => ({ n: v, text: `절 ${v}` })) }), late: () => false, workers: 2, lifeDir, commDir, henryDir: path.resolve(import.meta.dirname, '../mhenry'), books, yearKeys: () => [] };
@@ -187,4 +186,11 @@ test('모델이 붐비면 다른 flash 모델로 바꾼다', async () => {
   };
   assert.deepEqual(await createGemini('k', 'gemini-3.8-flash', { fetchImpl, wait: async () => {} }).ask('s', 'u'), { a: 1 });
   assert.deepEqual(used, ['gemini-3.8-flash', 'gemini-3.5-flash']);
+});
+
+test('하루 무료 횟수를 다 쓰면 곧바로 멈춘다', async () => {
+  let n = 0;
+  const fetchImpl = async (url) => (/pageSize/.test(url) ? { json: async () => ({ models: [{ name: 'models/gemini-3.5-flash', supportedGenerationMethods: ['generateContent'] }] }) } : (n++, { ok: false, status: 429, json: async () => ({ error: { message: 'quota', details: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] } }) }));
+  await assert.rejects(createGemini('k', 'gemini-3.8-flash', { fetchImpl, wait: async () => {} }).ask('s', 'u'), (e) => e.fatal && /무료 횟수/.test(e.message));
+  assert.equal(n, 2);
 });

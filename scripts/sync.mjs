@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 성경일독 · 생명의 삶 묵상 · 주석 자료를 날마다 준비해서 사이트(docs/data)로 내보냅니다.
-//   CATEGORIES=daily       빠진 것을 Gemini 로 만들기: ① 일독 열흘치 ② 묵상 열흘치 ③ 그 본문들의 주석 ④ 지난 묵상 (DATES 로 날짜 지정, FORCE=true 면 다시 만들기)
+//   CATEGORIES=daily       빠진 것을 Gemini 로 만들기: ① 일독 여드레치 ② 묵상 여드레치 ③ 그 본문들의 주석 ④ 지난 묵상 (DATES 로 날짜 지정, FORCE=true 면 다시 만들기)
 //   CATEGORIES=life        생명의 삶 묵상만 (DATES · FORCE 같음)
 //   CATEGORIES=dawn_video  그날의 새벽설교 연결 (없는 날은 정해 둔 채널에서)
 //   CATEGORIES=none        새로 만들지 않고 시트 내용을 사이트에 반영만
@@ -24,7 +24,7 @@ const readJson = (p, d) => {
     return d;
   }
 };
-export const AHEAD_DAYS = 10; // 며칠 앞까지 미리 만들어 둘지
+export const AHEAD_DAYS = 8; // 며칠 앞까지 미리 만들어 둘지
 export const OPEN_DEFAULT = '2027-01-01';
 const LIFE_SHEET = 'https://docs.google.com/spreadsheets/d/1rAPRyhfAmGnX_esQ-nB2RVoozf2dCXe-t13-ILJb92I/export?format=csv&gid=0';
 const LIFE_FROM = '2026-12-01';

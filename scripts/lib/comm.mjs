@@ -23,29 +23,29 @@ export const henryPrompt = (ref, secs) => `다음은 매튜 헨리가 영어로 
 
 ${secs.map((s, i) => `=== 단락 ${i} (${s.over ? '이 장 전체를 여는 글' : `${s.a}절부터 ${s.b >= 999 ? '끝' : `${s.b}절`}까지`}) ===\n${s.en}`).join('\n\n')}
 
-아래 모양의 JSON 으로만 답하세요.
+아래 모양으로 답하세요.
 { "s": [ { "i": 단락 번호(0부터, 빠짐없이 차례대로), "t": "이 단락의 제목 (20자 안팎)", "p": ["문단", "문단"] } ] }
 
 · 매튜 헨리가 실제로 한 말만 옮기세요. 당신의 생각이나 다른 주석을 섞지 마세요.
-· 여는 글은 1문단, 나머지 단락은 3~7문단. 한 문단은 120~260자. 중요한 가르침과 생생한 표현은 살리고, 곁가지와 되풀이되는 말은 줄이세요.
+· 여는 글은 1~2문단. 나머지 단락은 다루는 절이 적으면 4~6문단, 많으면 7~12문단. 한 문단은 150~300자. 절마다 헨리가 짚은 중요한 가르침과 생생한 비유는 살리고, 곁가지와 되풀이되는 말만 줄이세요.
 · 어느 절 이야기인지 알 수 있게 필요한 곳에 (3절), (9-10절)처럼 붙이세요. 「I. 1. (1)」 같은 번호 매김은 빼고 자연스럽게 이어 쓰세요.
 · 다른 민족이나 종교, 유대인을 깎아내리는 옛 표현은 옮기지 말고 본문의 뜻만 남기세요.
 · 성경 번역문을 길게 그대로 옮겨 적지 마세요.`;
 
-export const versePrompt = (ref, reading, secs) => `${ref}의 절별 주석을 써 주세요. 읽다가 「이게 무슨 뜻이지?」 싶을 때 바로 펴 보는 글입니다.
+export const versePrompt = (ref, reading, secs, withEn = true) => `${ref}의 절별 주석을 써 주세요. 읽다가 「이게 무슨 뜻이지?」 싶을 때 바로 펴 보는 글입니다.
 
 --- 본문 (개역개정) ---
 ${passage([reading])}
 --- 본문 끝 ---
-
+${withEn && secs.length ? `
 참고할 옛 주석 (매튜 헨리, 영어):
 ${secs.map((s) => s.en).join('\n\n').slice(0, 60_000)}
 --- 참고 끝 ---
-
-아래 모양의 JSON 으로만 답하세요.
+` : ''}
+아래 모양으로 답하세요.
 { "v": [ { "a": 시작 절, "b": 끝 절(한 절이면 같은 수), "p": ["설명"] } ] }
 
-· 1절부터 마지막 절까지 빠짐없이, 차례대로. 한 절씩 쓰되, 한 문장으로 이어지는 절이나 이름 · 숫자가 죽 나열된 절들은 묶어도 됩니다 (묶음은 되도록 4절 이하, 족보나 명단은 더 길어도 됩니다).
+· 1절부터 마지막 절까지 빠짐없이, 차례대로. 반드시 한 절에 하나씩 쓰세요 (a 와 b 가 같은 수). 이름이나 숫자가 죽 나열된 명단만 묶을 수 있습니다.
 · 절마다 1~3문장 (60~200자): 그 절의 뜻, 낱말 풀이(꼭 필요할 때만 원어의 뜻), 그때의 풍습이나 장소, 앞뒤와 이어지는 점. 본문을 그대로 되풀이하지 마세요.
 · 확실한 것만 쓰세요. 학자마다 갈리는 곳은 「여러 생각이 있어요」라고만 하고 본문이 분명히 말하는 데까지만.`;
 
@@ -86,7 +86,25 @@ export async function buildComm(k, ref, reading, secs, { ai, log = () => {} }) {
     }
     throw new Error(why);
   };
-  const mh = secs.length ? await tryTwice(henryPrompt(ref, secs), (r) => checkHenry(r, secs)) : [];
-  const v = await tryTwice(versePrompt(ref, reading, secs), (r) => checkVerses(r, reading));
-  return { mh, v };
+  // 무료 횟수를 아끼려고 두 가지를 한 번에 부탁하고, 잘못된 쪽만 다시 합니다
+  const soft = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      log(`   ${ref}: ${e.message}`);
+      return null;
+    }
+  };
+  if (!secs.length) return { mh: [], v: await tryTwice(versePrompt(ref, reading, secs), (r) => checkVerses(r, reading)) };
+  const both = await ai.ask(SYSTEM, `두 가지를 한 번에 써 주세요. 답은 두 가지를 합친 JSON 하나로만: { "s": [...], "v": [...] }
+
+##### 첫째 (s) #####
+${henryPrompt(ref, secs)}
+
+##### 둘째 (v) #####
+${versePrompt(ref, reading, secs, false)}`);
+  return {
+    mh: soft(() => checkHenry(both, secs)) || (await tryTwice(henryPrompt(ref, secs), (r) => checkHenry(r, secs))),
+    v: soft(() => checkVerses(both, reading)) || (await tryTwice(versePrompt(ref, reading, secs), (r) => checkVerses(r, reading))),
+  };
 }

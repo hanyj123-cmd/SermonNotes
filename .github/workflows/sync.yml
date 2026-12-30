@@ -14,7 +14,7 @@ on:
         required: false
         default: 'daily'
       daily_dates:
-        description: '만들 날짜 (쉼표로, 예: 2027-01-06,2027-01-07. 비우면 열흘 안에서 빠진 날)'
+        description: '만들 날짜 (쉼표로, 예: 2027-01-06,2027-01-07. 비우면 앞으로 여드레 안에서 빠진 날)'
         required: false
         default: ''
       daily_force:

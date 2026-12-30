@@ -32,6 +32,7 @@ export function otherFlash(list, current) {
 export function createGemini(apiKey, model = GEMINI_DEFAULT_MODEL, { fetchImpl = fetch, wait = sleep, tries = 7 } = {}) {
   const plain = new Set(); // 생각 깊이를 모르는 모델
   let others = null;
+  const spent = new Set(); // 오늘 쓸 수 있는 횟수를 다 쓴 모델
   async function fallback() {
     if (!others) {
       const r = await fetchImpl(`${URL_BASE}?pageSize=200`, { headers: { 'x-goog-api-key': apiKey } }).then((x) => x.json()).catch(() => ({}));
@@ -66,25 +67,34 @@ export function createGemini(apiKey, model = GEMINI_DEFAULT_MODEL, { fetchImpl =
       plain.add(use);
       return once(system, user, use);
     }
-    throw Object.assign(new Error(`Gemini 응답 오류 (${res.status}) ${msg}`.trim()), { status: res.status, gone: res.status === 404, fatal: [401, 403].includes(res.status) || /api[ _]key/i.test(msg) });
+    const details = JSON.stringify(data?.error?.details || []);
+    const wait429 = Number((/"retryDelay":"(\d+)/.exec(details) || [])[1] || 0) * 1000;
+    throw Object.assign(new Error(`Gemini 응답 오류 (${res.status}) ${msg}`.trim()), { spent: res.status === 429 && /PerDay/i.test(details), wait: wait429, status: res.status, gone: res.status === 404, fatal: [401, 403].includes(res.status) || /api[ _]key/i.test(msg) });
   }
   return {
     model,
     async ask(system, user) {
       let last;
-      let use = model;
+      let use = [model, ...(others || [])].find((m) => !spent.has(m)) || model;
       for (let i = 1; i <= tries; i++) {
         try {
           return await once(system, user, use);
         } catch (e) {
           last = e;
           console.warn(`   ↻ ${use} ${i}/${tries}: ${String(e.message).slice(0, 160)}`);
+          if (e.spent && !spent.has(use)) {
+            spent.add(use);
+            console.warn(`   ⏸ ${use}: 오늘 무료 횟수를 다 썼습니다`);
+          }
           if (e.fatal || i === tries) break;
           if (e.gone || RETRY.has(e.status)) {
             // 원래 모델 → 다른 모델 → 원래 모델 … 차례로 돌려 봅니다
-            const ring = [model, ...(await fallback())];
-            use = ring[i % ring.length];
-            await wait(i < ring.length ? 3000 : 20_000 * Math.min(3, i - ring.length + 1));
+            const ring = [model, ...(await fallback())].filter((m) => !spent.has(m));
+            if (!ring.length) throw Object.assign(new Error('Gemini 를 오늘 쓸 수 있는 무료 횟수를 다 썼어요. 내일 이어서 만들어요.'), { fatal: true });
+            const next = ring[(ring.indexOf(use) + 1) % ring.length];
+            await wait(e.spent || next !== use ? 3000 : Math.max(e.wait || 0, 20_000));
+            if (i >= ring.length && !e.spent) await wait(Math.min(60_000, Math.max(e.wait || 0, 15_000)));
+            use = next;
           } else await wait(1000);
         }
       }

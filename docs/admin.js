@@ -80,7 +80,7 @@ async function admToday() {
   const life = await fetch(`data/life/index.json?t=${Date.now()}`).then((r) => r.json()).catch(() => ({ days: [], left: 0, error: '' }));
   const t = localToday();
   const ai = Y.index.ai || {};
-  const days = Array.from({ length: 11 }, (_, i) => addDays(t, i)).filter((d) => yearKeys(d));
+  const days = Array.from({ length: 9 }, (_, i) => addDays(t, i)).filter((d) => yearKeys(d));
   const missing = days.filter((d) => !yearHasGuide(d));
   const s = sermonFor(t);
   const run = admInfo.run || {};
@@ -116,7 +116,7 @@ async function admToday() {
           return h('li', {}, h('div', {}, h('strong', { text: dateLabel(d) }), h('span', { class: 'meta', text: lifeRef(d) })), h('span', { class: `adm-state${on ? '' : ' no'}`, text: on ? '준비됨' : '없음' }), on ? (admInfo.old ? null : admButton('다시 만들기', go(true))) : admButton('만들기', go(false)));
         })))
       : null,
-    h('section', {}, h('h2', { text: '성경일독, 앞으로 열흘' }), h('ul', { class: 'adm-list' }, days.map((d) => h('li', {}, h('div', {}, h('strong', { text: dateLabel(d) }), h('span', { class: 'meta', text: yearRef(d) })), h('span', { class: `adm-state${yearHasGuide(d) ? '' : ' no'}`, text: yearHasGuide(d) ? '준비됨' : '없음' }), yearHasGuide(d) ? h('a', { class: 'btn', href: `#/admin/edit/${d}` }, '고치기') : admButton('만들기', make([d], false)))))),
+    h('section', {}, h('h2', { text: '성경일독, 다가오는 날' }), h('ul', { class: 'adm-list' }, days.map((d) => h('li', {}, h('div', {}, h('strong', { text: dateLabel(d) }), h('span', { class: 'meta', text: yearRef(d) })), h('span', { class: `adm-state${yearHasGuide(d) ? '' : ' no'}`, text: yearHasGuide(d) ? '준비됨' : '없음' }), yearHasGuide(d) ? h('a', { class: 'btn', href: `#/admin/edit/${d}` }, '고치기') : admButton('만들기', make([d], false)))))),
   );
 }
 
