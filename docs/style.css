@@ -350,9 +350,9 @@ input[type='time'], input[type='text'], input[type='url'], input[type='date'], i
 .gd-more.deep { gap: 1.9rem; } .deep section { display: grid; gap: 0.7rem; } .deep h3 { font-size: calc(1.15rem * var(--zs)); color: var(--btn); } .rd-side .deep h3 { color: inherit; } .deep section > p { max-width: 46rem; line-height: 1.9; }
 .dp-line ol { display: flex; flex-wrap: wrap; gap: 0.4rem; } .dp-line li { display: grid; padding: 0.5rem 0.85rem; border-radius: 0.8rem; background: var(--soft); color: var(--soft-t); line-height: 1.4; } .rd-side .dp-line li { background: var(--bg); } .dp-line li span { font-size: 0.85rem; } .dp-line li.on, .rd-side .dp-line li.on { background: var(--field); color: var(--on); } .rd-side .dp-line li.on { box-shadow: 0 0 0 2px var(--btn); }
 .dp-body, .dp-main { display: grid; gap: 1.9rem; align-content: start; } .dp-who { display: grid; gap: 0.7rem; } .dp-who dt { font-weight: 700; } .dp-who dd { line-height: 1.75; } .dp-who dt, .dp-who dd { font-size: calc(1rem * var(--z)); }
-@media (min-width: 740px) { .era-info.two { grid-template-columns: 1fr 1fr; } .gd-ch.gd-page { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 1.2rem 2.4rem; } .gd-page > .gd-place { grid-column: 2; grid-row: 1 / span 2; } .gd-page > .gd-open { grid-column: 1; align-self: start; } .gd-page { grid-template-rows: auto 1fr; } .gd-page > .gd-more { grid-column: 1 / -1; } }
+@media (min-width: 740px) { .era-info.two { grid-template-columns: 1fr 1fr; } .gd-ch.gd-page { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 1.2rem 2.4rem; } .gd-halves { grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 2.4rem; } .gd-wide .gd-words-2 { grid-template-columns: 1fr 1fr; gap: 1.2rem 2.4rem; } .gd-page > .gd-more { grid-column: 1 / -1; } }
 @media (min-width: 1000px) { .gd-page .dp-body { grid-template-columns: minmax(0, 1fr) 19rem; gap: 3.2rem; } .gd-page .dp-side { align-self: start; align-content: start; padding: 1.3rem 1.4rem; border-radius: 1.4rem; background: var(--soft); } .era-line li { flex: 1 1 0; min-width: 0; } .rd-side .em-row i { background: var(--bg); } .rd-side .em-row i.on { background: var(--btn); } .gd-wide ~ .step-foot { max-width: 72rem !important; } }
-@media (min-width: 740px) and (max-width: 999px) { .rd-side .gd-ch.gd-side { padding: 1.1rem 1.3rem; } .rd-side .gd-side .gd-place, .rd-side .gd-side .gd-more, .rd-side .gd-side .gd-open { display: none; } }
+@media (min-width: 740px) and (max-width: 999px) { .rd-side .gd-ch.gd-side { padding: 1.1rem 1.3rem; } .rd-side .gd-half p + p { display: none; } }
 
 /* ---------- 도장 쾅 ---------- */
 .stamp-scene { position: fixed; inset: 0; z-index: 85; display: grid; place-items: center; padding: 1.2rem; background: rgba(255, 253, 234, 0.94); overflow: auto; animation: ssIn 0.2s both; }
@@ -415,3 +415,11 @@ select.fp-speed { width: auto; min-width: 72px; min-height: 38px; padding: 0 8px
 .adm-q { display: grid; gap: 0.7rem; padding: 1.1rem; border: 1.5px solid var(--line); border-radius: 1.2rem; } .adm-opt { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.7rem; } .adm-opt input[type='radio'] { width: 22px; height: 22px; accent-color: #5c7c1c; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
+
+/* 알고 읽기: 처음에는 구약 · 신약 두 문단씩, 나머지는 자세히 보기에 */
+.gd-halves { display: grid; gap: 2rem; margin: 1.4rem 0 1.6rem; } .gd-halves > .gd-half { display: grid; gap: 0.8rem; align-content: start; } .gd-half > h2 { font-size: calc(1.2rem * var(--zs)); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; } .gd-half > h2 span { font-size: 0.85em; font-weight: 500; color: var(--muted); } .gd-half > p { font-size: calc(1.08rem * var(--z)); line-height: 1.9; }
+.gd-all { display: grid; gap: 1.8rem; margin-top: 1.8rem; } .gd-all[hidden] { display: none !important; } .gd-all > .gd-open:last-child { justify-self: center; }
+.gd-jump { display: flex; flex-wrap: wrap; gap: 0.5rem; } .gd-list > *, .gd-words { scroll-margin-top: 90px; }
+.gd-words-2 { display: grid; gap: 1.4rem; } .gd-words-2 > div { display: grid; gap: 0.7rem; align-content: start; } .gd-words h3 { font-size: calc(1rem * var(--zs)); color: var(--btn); }
+.rd-side > .rd-side-in > .gd-open { display: inline-flex; margin-top: 1rem; padding: 0.6rem 1.3rem; border-radius: 1rem; background: var(--bg); color: var(--btn); } .rd-side .gd-all { gap: 1.4rem; margin-top: 1.4rem; }
+@media (min-width: 740px) and (max-width: 999px) { .rd-side > .rd-side-in > .gd-open { display: none; } }

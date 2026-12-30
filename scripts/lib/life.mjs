@@ -1,5 +1,5 @@
 // 생명의 삶 본문으로 하루 묵상 자료 만들기 (글은 모두 새로 씁니다)
-import { SYSTEM, QUIZ_RULES, passage, text, cleanQuestion, copiesVerse, sureQuestions, pickQuestions, placeAnswers } from './guide.mjs';
+import { SYSTEM, WORD_RULE, QUIZ_RULES, passage, text, cleanQuestion, copiesVerse, sureQuestions, pickQuestions, placeAnswers } from './guide.mjs';
 
 export const LIFE_QUIZ = 5;
 
@@ -40,7 +40,7 @@ ${passage(reading)}
   "pr": ["따라 하는 기도. 3~4문단"],
   "q": [ { "k": "문제가 나온 장 번호 (${reading.map((p) => p.k).join(', ')})", "q": "질문", "o": ["보기 4개"], "a": 정답 번호(0부터), "y": "풀이" } ] }
 
-· w 는 2~6개. 본문에 실제로 나오는 말만.
+· w 는 2~6개. ${WORD_RULE}
 · th 는 정해진 답이 없는 열린 질문. 본문의 장면이나 말씀에서 출발해 내 마음과 생활을 비추어 보게 하세요. 시험 문제처럼 묻지 말고, 죄책감을 주지 마세요. 각각 50~120자.
 · ap 는 오늘 안에 정말 할 수 있는 작고 구체적인 행동 3가지. 본문 내용에서 나온 것이어야 해요. 「사랑하기」 「기도하기」처럼 막연하면 안 되고, 언제 누구에게 무엇을 할지 떠올릴 수 있게. 돈이 들거나 위험하거나 남에게 부담이 되는 일은 빼세요. 서로 다른 일로. 각각 25~60자, 「~하기」로 끝내세요.
 · pr 은 하루를 시작하며 소리 내어 따라 하는 기도. 「하나님 아버지,」로 시작해 오늘 본문 내용으로 감사하고, 나를 돌아보고, 오늘 하루를 맡기고, 「예수님의 이름으로 기도합니다. 아멘.」으로 끝내세요. 모두 합쳐 220~380자. 「저」의 말로, 쉬운 높임말로.

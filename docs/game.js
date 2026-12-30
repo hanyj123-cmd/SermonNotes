@@ -163,6 +163,7 @@ function stampSvg(size = 40) {
 const GAME_TABS = [
   ['home', '홈', 'game'],
   ['plan', '일독표', 'book'],
+  ['cards', '카드', 'cards'],
   ['journey', '여정', 'map'],
   ['closet', '옷장', 'shirt'],
   ['shop', '상점', 'shop'],
@@ -189,8 +190,14 @@ function gameTopStats(st) {
 async function renderGame(tab = 'home') {
   document.title = '말씀 게임 · 말씀결';
   if (!GAME_TABS.some(([k]) => k === tab)) tab = 'home';
+  if (tab === 'cards' || tab === 'home') await loadYear().catch(() => {});
+  if (!isGameHash()) return;
+  if (tab === 'cards' && !Y.books) {
+    app.replaceChildren(h('div', { class: 'gm' }, gameTabs('cards'), h('div', { class: 'empty' }, h('p', { text: '카드를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.' }))));
+    return;
+  }
   if (!gameCanSave()) {
-    app.replaceChildren(tab === 'plan' ? h('div', { class: 'gm' }, gameTabs('plan'), renderBiblePlan({ bible: [] })) : renderGameIntro());
+    app.replaceChildren(tab === 'cards' ? h('div', { class: 'gm' }, gameTabs('cards'), renderCards()) : tab === 'plan' ? h('div', { class: 'gm' }, gameTabs('plan'), renderBiblePlan({ bible: [] })) : renderGameIntro());
     return;
   }
   app.replaceChildren(h('div', { class: 'gm' }, gameTabs(tab), h('p', { class: 'loading', text: '게임을 불러오는 중…' })));
@@ -212,7 +219,7 @@ async function renderGame(tab = 'home') {
     app.replaceChildren(h('div', { class: 'gm' }, renderMaker(st)));
     return;
   }
-  const body = { home: renderGameHome, plan: renderBiblePlan, journey: renderJourneys, closet: renderCloset, shop: renderShop, rank: renderRank }[tab](st);
+  const body = { home: renderGameHome, plan: renderBiblePlan, cards: renderCards, journey: renderJourneys, closet: renderCloset, shop: renderShop, rank: renderRank }[tab](st);
   app.replaceChildren(h('div', { class: `gm gm-page-${tab}` }, gameTabs(tab), tab === 'home' ? null : gameTopStats(st), body));
 }
 
@@ -227,7 +234,7 @@ function renderGameIntro() {
       { class: 'gm-intro-text' },
       h('h1', { text: '말씀 게임' }),
       h('p', { text: '성경일독을 읽고 퀴즈를 풀면 도장과 달란트를 받아요. 매일 이어서 하면 더 많이 받고, 모은 달란트로 내 캐릭터를 꾸밀 수 있어요.' }),
-      h('ul', { class: 'gm-intro-list' }, h('li', {}, icon('stamp'), '하루 한 번 퀘스트를 마치면 도장 하나'), h('li', {}, icon('flame'), '연속으로 하면 달란트가 최대 2배'), h('li', {}, icon('map'), '천로역정 · 전신갑주 · 시냇가의 나무, 세 가지 여정'), h('li', {}, icon('trophy'), '이번 주 순위 겨루기')),
+      h('ul', { class: 'gm-intro-list' }, h('li', {}, icon('stamp'), '하루 한 번 퀘스트를 마치면 도장 하나'), h('li', {}, icon('flame'), '연속으로 하면 달란트가 최대 2배'), h('li', {}, icon('map'), '천로역정 · 전신갑주 · 시냇가의 나무, 세 가지 여정'), h('li', {}, icon('cards'), '책 한 권을 다 읽으면 인물 카드 한 장'), h('li', {}, icon('trophy'), '이번 주 순위 겨루기')),
       gameCanSave() ? null : h('p', { class: 'note-hint', text: typeof NOTES_ENABLED !== 'undefined' && NOTES_ENABLED ? '구글로 로그인하면 시작할 수 있어요. 로그인하지 않아도 퀴즈는 풀어 볼 수 있어요.' : '로그인 기능이 연결되면 점수를 저장할 수 있어요. 지금은 퀘스트를 연습으로만 풀 수 있어요.' }),
       h('div', { class: 'gm-row' }, h('button', { class: 'btn primary', type: 'button', onclick: openAccountSheet }, '로그인하고 시작'), h('a', { class: 'btn', href: '#/y' }, '오늘 말씀 읽기')),
     ),
@@ -384,7 +391,7 @@ function renderGameHome(st) {
 
   const quest = renderBibleQuests(st);
 
-  return h('div', { class: 'gm-home' }, hero, quest, renderStampBoard(st), renderJourneyMini(st), renderBadges(st), renderBoardMini());
+  return h('div', { class: 'gm-home' }, hero, quest, renderStampBoard(st), cardsMini(), renderJourneyMini(st), renderBadges(st), renderBoardMini());
 }
 
 function renderStampBoard(st) {
@@ -1365,7 +1372,7 @@ function renderBiblePlan(st) {
           cell.classList.toggle('on', !on);
           cell.setAttribute('aria-pressed', String(!on));
           toast(r.error || '저장하지 못했어요.', 3000);
-        }
+        } else if (on && now === chs) toast(`${name} 카드가 생겼어요. 카드첩에서 열어 보세요.`, 3000);
       });
       cells.append(cell);
     }

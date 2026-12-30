@@ -23,6 +23,8 @@ export const QUIZ_RULES = `· 모든 장에서 고루, 본문을 읽었으면 �
 · 질문은 본문을 옆에 두지 않아도 무엇을 묻는지 알 수 있게 (누가, 어느 장면인지) 쓰세요.
 · 풀이는 한두 문장. 「로마서 10장 9절이에요.」처럼 어디인지로 시작하고, 보기 번호를 말하지 마세요.`;
 
+export const WORD_RULE = '본문에 적힌 그대로의 말만. 교회에 오래 다닌 어른도 뜻을 똑똑히 말하기 어려운 말로 고르세요 (예: 속량, 화목제물, 소제, 전제, 우림과 둠밈, 반열, 규빗). 삯, 고발, 장로, 세례, 예배처럼 다 아는 쉬운 말은 빼세요.';
+
 export const passage = (reading) => reading.map((p) => `[${p.book} ${p.chapter}장] (장 번호 ${p.k})\n${p.verses.map((v) => `${v.n} ${v.text}`).join('\n')}`).join('\n\n');
 export const refsOf = (reading) => reading.map((p) => `${p.book} ${p.chapter}${p.k.startsWith('19.') ? '편' : '장'}`).join(', ');
 
@@ -39,11 +41,11 @@ ${passage(reading)}
      "s": "간단한 설명 2~3문장 (90~150자). 지금 이야기가 어디쯤 와 있고 이 장에서 무슨 일이 있는지",
      "l": ["자세한 설명 문단 2~3개, 각 120~220자. 앞뒤 흐름과 배경, 읽다가 막힐 만한 곳, 본문이 하나님에 대해 보여 주는 것"],
      "v": "눈여겨볼 절 (예: 5절 / 1절과 5절)", "q": "그 절에서 살펴볼 것 한 문장 질문" } ],
-  "w": [ ["본문에 나온 낯선 말", "쉬운 뜻풀이 한 문장"] ],
+  "w": [ ["본문에 나온 낯선 말", "쉬운 뜻풀이 한 문장", "구약 장의 말이면 o, 신약 장의 말이면 n"] ],
   "q": [ { "k": "문제가 나온 장 번호", "q": "질문", "o": ["보기 4개"], "a": 정답 번호(0부터), "y": "풀이" } ],
   "th": ["생각해 보기 질문 2개"] }
 
-· w 는 3~6개. 본문에 실제로 나오는 말만.
+· w 는 구약에서 3~5개, 신약에서 3~5개. ${WORD_RULE}
 · q 는 ${ASK_COUNT}문제.
 ${QUIZ_RULES}
 · th 는 정해진 답이 없는 열린 질문 2개. 오늘 본문의 장면이나 말씀에서 출발해 내 생활에 비추어 보게 하세요. 하나는 나를 돌아보는 질문, 하나는 이번 주에 해 볼 수 있는 작은 걸음을 떠올리게 하는 질문. 시험 문제처럼 묻지 말고, 죄책감을 주지 마세요. 각각 60~120자.
@@ -101,7 +103,7 @@ export function checkGuide(g, keys) {
   if (q.length !== QUIZ_COUNT || q.some((x) => !x)) throw new Error(`퀴즈가 올바르지 않습니다 (${q.filter(Boolean).length}문제)`);
   const th = (Array.isArray(g.th) ? g.th : []).map((x) => text(x, 300)).filter(Boolean);
   if (th.length !== 2) throw new Error('생각해 보기 질문이 두 개가 아닙니다');
-  const w = (Array.isArray(g.w) ? g.w : []).map((x) => [text(x?.[0], 40), text(x?.[1], 300)]).filter((x) => x[0] && x[1]).slice(0, 8);
+  const w = (Array.isArray(g.w) ? g.w : []).map((x) => [text(x?.[0], 40), text(x?.[1], 300), ...(x?.[2] === 'o' || x?.[2] === 'n' ? [x[2]] : [])]).filter((x) => x[0] && x[1]).slice(0, 12);
   return { t, ch, w, q: q.map(({ q: qq, o, a, y }) => ({ q: qq, o, a, y })), th };
 }
 

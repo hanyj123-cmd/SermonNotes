@@ -22,6 +22,13 @@ export function checkDeep(d, keys) {
   if (!d || !d.ch) return bad;
   say(Object.keys(d.ch).sort().join() === [...keys].sort().join(), `장이 본문표와 다릅니다 (있어야 할 것 ${keys.join(', ')})`);
   if (/일요일/.test(JSON.stringify(d))) bad.push('「일요일」 대신 「주일」');
+  for (const [t, name] of [['o', '구약'], ['n', '신약']]) {
+    if (!keys.some((k) => (Number(k.split('.')[0]) < 40) === (t === 'o'))) continue;
+    const st = d.story && d.story[t];
+    say(Array.isArray(st) && st.length === 2 && st.every((p) => isText(p, 80, 240)), `story.${t}: ${name} 이야기 두 문단, 한 문단 80~240자`);
+    const w = d.words && d.words[t];
+    say(Array.isArray(w) && w.length >= 3 && w.length <= 6 && w.every((x) => isText(x[0], 1, 20) && isText(x[1], 5, 90)), `words.${t}: ${name} 낯선 말 3~6개, 뜻 5~90자`);
+  }
   for (const [k, x] of Object.entries(d.ch)) {
     const at = (m) => `${k}: ${m}`;
     say(isText(x.when, 3, 60), at('when 3~60자'));

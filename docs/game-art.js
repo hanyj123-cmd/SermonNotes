@@ -28,6 +28,8 @@ const ROBE = {
   robe_kitty: { base: '#fde6c8', lo: '#efc89c', trim: '#f59fb7' },
   robe_pearl: { base: '#f8f4fc', lo: '#ddd2ec', trim: '#e6d3f6' },
   robe_royal: { base: '#7a2257', lo: '#58153e', trim: '#fffaf2' },
+  robe_kitty_plain: { base: '#d8b98c', lo: '#b8956a', trim: '#f5e4c4' },
+  robe_gold_plain: { base: '#ecc45a', lo: '#c79a34', trim: '#fff3c0' },
   robe_gold: { base: 'url(#gaGold)', lo: '#b8861b', trim: '#fff3c0', arm: '#e3ae3b' },
 };
 // 보석 색
@@ -182,6 +184,8 @@ function hairFront(style, c) {
       return `<circle cx="100" cy="24" r="17" ${st}/><path d="M46 96 C44 50 72 34 100 34 C128 34 156 50 154 96 C146 80 134 68 120 66 C114 76 104 80 96 72 C88 80 74 82 66 72 C58 78 50 86 46 96Z" ${st}/>${shine}`;
     case 'hair_spiky':
       return `<path d="M46 94 L50 60 L62 70 L66 42 L82 58 L92 32 L104 54 L118 34 L124 58 L140 44 L140 68 L152 62 L154 94 C140 76 126 70 110 72 C96 66 72 70 46 94Z" ${st}/>${shine}`;
+    case 'hair_bald':
+      return `<path d="M46 96 C44 80 48 70 54 64 C56 76 54 88 50 98Z M154 96 C156 80 152 70 146 64 C144 76 146 88 150 98Z" ${st}/><path d="M76 50 Q88 43 102 44" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="5" stroke-linecap="round"/>`;
     default: // hair_short
       return `<path d="M46 92 C44 50 72 34 100 34 C128 34 156 50 154 92 C146 74 132 64 118 70 C110 60 92 58 84 68 C70 62 54 72 46 92Z" ${st}/>${shine}`;
   }
@@ -266,6 +270,8 @@ function feetArt(id) {
 function handRArt(id) {
   // 오른손(화면 오른쪽) 위치 140,196
   if (!id) return '';
+  if (id === 'letter') return `<g transform="rotate(8 156 188)"><rect x="136" y="172" width="42" height="29" rx="4" fill="#fffaf0" stroke="${ART_LINE}" stroke-width="2.5"/><path d="M137 174 L157 190 L177 174" fill="none" stroke="${ART_LINE}" stroke-width="2.2" stroke-linejoin="round"/><circle cx="157" cy="190" r="5" fill="#c9465a" stroke="${ART_LINE}" stroke-width="1.8"/></g>`;
+  if (id === 'quill') return `<path d="M148 206 Q152 168 176 134 Q184 162 160 188Z" fill="#fffaf0" stroke="${ART_LINE}" stroke-width="2.5" stroke-linejoin="round"/><path d="M144 216 Q156 176 172 146" fill="none" stroke="${ART_LINE}" stroke-width="2.2" stroke-linecap="round"/><path d="M160 172 l9 -2 M157 181 l9 -3" stroke="#d9c79c" stroke-width="2"/>`;
   if (id === 'staff') {
     return `<path d="M146 236 L146 112 Q146 94 132 94 Q120 94 122 106" fill="none" stroke="#8a5a36" stroke-width="7" stroke-linecap="round"/><path d="M146 236 L146 112 Q146 94 132 94 Q120 94 122 106" fill="none" stroke="#b7845a" stroke-width="2.5" stroke-linecap="round"/>`;
   }
@@ -323,8 +329,23 @@ function handLArt(id) {
 }
 
 /* ---------- 머리 장식 ---------- */
-function headArt(id) {
+/** 수염 (카드 인물). 입은 위에 다시 그립니다 */
+function beardArt(c, long, mood) {
+  const y = long ? 182 : 154;
+  const L = `stroke="${ART_LINE}" stroke-linecap="round" stroke-linejoin="round"`;
+  return `<path d="M46 92 C46 ${y - 24} 74 ${y} 100 ${y} C126 ${y} 154 ${y - 24} 154 92 C152 112 143 125 131 126 C124 116 111 109 100 115 C89 109 76 116 69 126 C57 125 48 112 46 92Z" fill="${c}" ${L} stroke-width="3"/>
+    <path d="M76 136 Q80 ${y - 18} 88 ${y - 9} M124 136 Q120 ${y - 18} 112 ${y - 9} M100 138 V${y - 7}" fill="none" stroke="${ART_LINE}" stroke-opacity=".28" stroke-width="2.2" stroke-linecap="round"/>
+    ${mood === 'cheer' ? `<path d="M89 119 Q100 122 111 119 Q109 132 100 132 Q91 132 89 119Z" fill="#a4414c" ${L} stroke-width="2.4"/><path d="M94 128 Q100 123 106 128 Q104 131 100 131 Q96 131 94 128Z" fill="#ff96a2"/>` : mood === 'sad' ? `<path d="M93 126 Q100 120 107 126" fill="none" ${L} stroke-width="2.8"/>` : `<path d="M92 121 Q100 129 108 121" fill="none" ${L} stroke-width="2.8"/>`}`;
+}
+function headArt(id, veil = '#f4ead2') {
   if (!id) return '';
+  if (id === 'veil') {
+    const edge = tint(veil, -0.24);
+    return `<path d="M42 92 C40 44 70 25 100 25 C130 25 160 44 158 92 L164 146 Q152 154 144 144 L145 96 C136 66 64 66 55 96 L56 144 Q48 154 36 146Z" fill="${veil}" stroke="${ART_LINE}" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M150 92 L155 144 M50 92 L45 144" stroke="${edge}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M52 76 Q100 46 148 76" fill="none" stroke="${edge}" stroke-width="6.5"/><path d="M66 50 Q80 38 98 36" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="5" stroke-linecap="round"/>`;
+  }
+  if (id === 'veil_soft') return `<path d="M44 78 C48 40 74 24 100 24 C126 24 152 40 156 78 C140 52 60 52 44 78Z" fill="${veil}" stroke="${ART_LINE}" stroke-width="3" stroke-linejoin="round"/><path d="M44 78 Q36 110 42 146 Q52 120 52 86Z M156 78 Q164 110 158 146 Q148 120 148 86Z" fill="${veil}" stroke="${ART_LINE}" stroke-width="3" stroke-linejoin="round"/>`;
+  if (id === 'turban') return `<path d="M46 76 C40 30 74 16 100 16 C126 16 160 30 154 76 Q100 50 46 76Z" fill="#fffaf0" stroke="${ART_LINE}" stroke-width="3.5" stroke-linejoin="round"/><path d="M50 62 Q92 30 142 36 M64 34 Q110 34 152 62 M82 20 Q116 26 138 44" fill="none" stroke="#d9c79c" stroke-width="3" stroke-linecap="round"/><path d="M46 78 Q100 50 154 78 L153 66 Q100 38 47 66Z" fill="#f0c95a" stroke="${ART_LINE}" stroke-width="2.6" stroke-linejoin="round"/>`;
   if (id === 'scarf') {
     return `<path d="M42 92 C40 44 70 26 100 26 C130 26 160 44 158 92 L160 132 Q150 136 144 128 L142 94 C132 70 68 70 58 94 L56 128 Q50 136 40 132Z" fill="#f4ead2" stroke="${ART_LINE}" stroke-width="3.5" stroke-linejoin="round"/>
       <path d="M50 70 Q100 50 150 70" fill="none" stroke="#5b8fd6" stroke-width="7"/><path d="M50 70 Q100 50 150 70" fill="none" stroke="#9cc0ef" stroke-width="2"/>`;
@@ -430,7 +451,7 @@ function petArt(id) {
       <circle cx="41" cy="17" r="2" fill="#fff"/><path d="M44 18 l6 2 -6 2z" fill="#e9b53b"/><path d="M38 10 l-2 -6 M41 10 l1 -7 M44 11 l3 -6" stroke="#2f63d6" stroke-width="1.6"/>${[[36, 4], [42, 3], [47, 5]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.8" fill="#56c4a8"/>`).join('')}
       <path d="M34 64 v10 M42 64 v10" stroke="${ART_LINE}" stroke-width="2.5" stroke-linecap="round"/></g>`;
   }
-  if (id === 'pet_lion') {
+  if (id === 'pet_lion' || id === 'pet_lion_plain') {
     const mane = [];
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
@@ -442,7 +463,7 @@ function petArt(id) {
       <g fill="#c9742a" stroke="${ART_LINE}" stroke-width="2.5">${mane.join('')}</g>
       <circle cx="30" cy="22" r="15" fill="#f5c766" stroke="${ART_LINE}" stroke-width="2.5"/>
       <circle cx="24" cy="20" r="2.2" fill="${ART_LINE}"/><circle cx="36" cy="20" r="2.2" fill="${ART_LINE}"/><ellipse cx="30" cy="28" rx="6" ry="4.5" fill="#fff1d2"/><path d="M28 26 h4 l-2 2Z" fill="#7a3d2a"/>
-      <path d="M18 2 L22 -6 L26 2 L30 -8 L34 2 L38 -6 L42 2Z" fill="url(#gaGold)" stroke="${ART_LINE}" stroke-width="2" stroke-linejoin="round"/>${gem(30, -1, 2.6, 'ruby')}</g>`;
+${id === 'pet_lion' ? `<path d="M18 2 L22 -6 L26 2 L30 -8 L34 2 L38 -6 L42 2Z" fill="url(#gaGold)" stroke="${ART_LINE}" stroke-width="2" stroke-linejoin="round"/>${gem(30, -1, 2.6, 'ruby')}` : ''}</g>`;
   }
   if (id === 'pet_fish') {
     return `<g transform="translate(150 196)"><path d="M4 18 Q20 2 38 18 Q20 34 4 18Z" fill="#7cc3ea" stroke="${ART_LINE}" stroke-width="2.5"/><path d="M38 18 l10 -9 v18z" fill="#7cc3ea" stroke="${ART_LINE}" stroke-width="2.5" stroke-linejoin="round"/><circle cx="14" cy="15" r="2.2" fill="${ART_LINE}"/><path d="M20 12 q4 6 0 12" stroke="#d6f0ff" stroke-width="2" fill="none"/></g>`;
@@ -487,11 +508,11 @@ function armsArt(robeId, skin, look) {
 
 let avatarNo = 0; // 한 화면에 캐릭터가 여럿이라 색 이름표(id)가 겹치지 않게
 /** 캐릭터 SVG 문자열. look = { skin, hair, hairColor, robe, head, handR, handL, chest, belt, feet, pet, bg } */
-function avatarSvg(look = {}, { mood = 'smile', size = 200, frame = true, crop = '' } = {}) {
+function avatarSvg(look = {}, { mood = 'smile', size = 200, frame = true, crop = '', extra = {} } = {}) {
   const skin = SKIN[look.skin] || SKIN.s1;
   const hc = HAIR_COLOR[look.hairColor] || HAIR_COLOR.black;
   const hair = look.hair || 'hair_short';
-  const covered = look.head === 'scarf' || (look.head || '').startsWith('helmet_');
+  const covered = look.head === 'scarf' || look.head === 'veil' || (look.head || '').startsWith('helmet_');
   // crop: 아이템 미리보기에서 그 부분을 크게 (예: 머리 장식은 얼굴 위쪽)
   const vb = crop ? crop.split(' ').map(Number) : [0, 0, 200, 250];
   const h = Math.round((size * vb[3]) / vb[2]);
@@ -514,9 +535,10 @@ function avatarSvg(look = {}, { mood = 'smile', size = 200, frame = true, crop =
     ${armsArt(look.robe, skin, look)}
     ${handRArt(look.handR)}
     <g class="ga-head">${covered ? '' : earsArt(skin)}
-    ${faceArt(skin, mood, covered ? '' : hair, uid)}
+    ${faceArt(skin, mood, covered && look.head !== 'veil' ? '' : hair, uid)}
+    ${extra.beard ? beardArt(extra.beard, extra.beardLong, mood) : ''}
     ${covered ? '' : hairFront(hair, hg)}
-    ${headArt(look.head)}</g>
+    ${headArt(look.head, extra.veil)}</g>
     ${look.pet && look.pet !== 'pet_peacock' ? `<g class="ga-pet">${petArt(look.pet)}</g>` : ''}`
     // 선을 조금 가늘게 해서 부드럽게 보이게
     .replace(/stroke-width="3\.5"/g, 'stroke-width="2.9"').replace(/stroke-width="3"/g, 'stroke-width="2.6"');

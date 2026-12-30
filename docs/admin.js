@@ -158,7 +158,7 @@ async function admEdit(arg) {
     const guide = {
       t: title.get(),
       ch: chs.map((x) => ({ k: x.c.k, w: x.w.get(), s: x.s.get(), l: x.l.get().split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean), v: x.v.get(), q: x.q.get() })),
-      w: words.get().split('\n').map((l) => l.split(/:(.*)/s).map((p) => (p || '').trim())).filter((p) => p[0] && p[1]).map((p) => [p[0], p[1]]),
+      w: words.get().split('\n').map((l) => l.split(/:(.*)/s).map((p) => (p || '').trim())).filter((p) => p[0] && p[1]).map((p) => [p[0], p[1], ...((g.w.find((x) => x[0] === p[0]) || []).slice(2))]),
       q: qs.map((x) => x.get()),
       th: th.map((x) => x.get()),
     };

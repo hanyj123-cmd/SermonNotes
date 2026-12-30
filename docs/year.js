@@ -258,11 +258,13 @@ function playChapters(date, from) {
     onEnd: async (vid) => {
       const hit = list.find((x) => x.id === vid);
       if (!hit || date > localToday() || doneOf(date).includes(hit.k)) return;
+      const before = cardsNow();
       const r = await markRead(date, hit.k);
       const here = /^#\/y(\/|$)/.test(location.hash) && !/\/(quiz|think)/.test(location.hash);
-      if ((r.stamped || r.guestDone) && here) stampScene(date, r, '좋아요');
-      else announce(date, r);
+      const scene = (r.stamped || r.guestDone) && here ? stampScene(date, r, '좋아요') : announce(date, r);
       if (here) renderYear(...yearArgs());
+      await scene;
+      if (here) showNewCards(before);
     },
   });
 }
@@ -520,40 +522,88 @@ function leaveFlow(base) {
 }
 
 /* ---------- 1. 알고 읽기 ---------- */
-/** 장 하나의 설명. where: 'page' 알고 읽기 화면 · 'side' 읽는 화면 옆 칸 */
+const HALVES = [['o', '구약'], ['n', '신약']];
+const halfOf = (k) => (Number(k.split('.')[0]) < 40 ? 'o' : 'n');
+/** 처음 보이는 짧은 이야기 두 문단. 새벽에 만든 글이 있으면 그것, 없으면 장마다의 짧은 설명을 이어서 */
+function storyOf(guide, deep, t) {
+  const own = deep && deep.story && deep.story[t];
+  if (own && own.length) return own;
+  const ch = guide.ch.filter((x) => halfOf(x.k) === t);
+  if (ch.length === 1) return [ch[0].s, (ch[0].l || [])[0]].filter(Boolean);
+  const half = Math.ceil(ch.length / 2);
+  return [ch.slice(0, half), ch.slice(half)].map((c) => c.map((x) => x.s).join(' ')).filter(Boolean);
+}
+/** 낯선 말 { o, n }. 나누어 적지 않은 옛 자료는 { all } */
+function wordsOf(guide, deep) {
+  if (deep && deep.words) return deep.words;
+  const w = guide.w || [];
+  return w.length && w.every((x) => x[2] === 'o' || x[2] === 'n') ? { o: w.filter((x) => x[2] === 'o'), n: w.filter((x) => x[2] === 'n') } : { all: w };
+}
+const wordRows = (w) => h('dl', {}, w.map(([a, b]) => h('div', {}, h('dt', { text: a }), h('dd', { text: b }))));
+/** 낯선 말 칸. only 를 주면 그쪽(구약 또는 신약)만 */
+function wordList(words, only = '') {
+  const w = Array.isArray(words) ? { all: words } : words || {};
+  const parts = HALVES.filter(([t]) => (!only || t === only) && w[t] && w[t].length);
+  if (parts.length) return h('section', { class: 'gd-words', id: 'gd-words' }, h('h2', { text: '낯선 말' }), h('div', { class: 'gd-words-2' }, parts.map(([t, name]) => h('div', {}, only ? null : h('h3', { text: name }), wordRows(w[t])))));
+  return w.all && w.all.length ? h('section', { class: 'gd-words', id: 'gd-words' }, h('h2', { text: '낯선 말' }), wordRows(w.all)) : null;
+}
+/** 장 하나의 자세한 설명. where: 'page' 알고 읽기 화면 · 'side' 읽는 화면 옆 칸 */
 function guideChapter(x, deep, where = 'page') {
   const d = (deep && deep.ch && deep.ch[x.k]) || null;
   const set = SETTINGS[Number(x.k.split('.')[0])];
-  const nodes = deepNodes(d, x.l || []);
-  const more = h('div', { class: `gd-more${d ? ' deep' : ''}`, hidden: true }, nodes);
-  const btn = h('button', { type: 'button', class: 'btn gd-open', 'aria-expanded': 'false' }, icon('book'), h('span', { text: '자세히 보기' }));
-  btn.addEventListener('click', () => {
-    more.hidden = !more.hidden;
-    btn.lastChild.textContent = more.hidden ? '자세히 보기' : '간단히 보기';
-    btn.setAttribute('aria-expanded', String(!more.hidden));
-    if (more.hidden) btn.scrollIntoView({ block: 'nearest' });
-  });
-  const text = h('div', { class: 'gd-text' }, h('h2', { text: chapterOf(x.k).ref }), h('p', { class: 'gd-when' }, h('strong', { text: (d && d.when) || x.w || set[0] })), h('p', { class: 'gd-s', text: x.s }), x.v && x.q ? h('div', { class: 'gd-look' }, h('strong', { text: `${x.v}을 눈여겨보세요` }), h('p', { text: x.q })) : null);
+  const text = h('div', { class: 'gd-text' }, where === 'page' ? h('h2', { text: chapterOf(x.k).ref }) : null, h('p', { class: 'gd-when' }, h('strong', { text: (d && d.when) || x.w || set[0] })), h('p', { class: 'gd-s', text: x.s }), x.v && x.q ? h('div', { class: 'gd-look' }, h('strong', { text: `${x.v}을 눈여겨보세요` }), h('p', { text: x.q })) : null);
   const place = h('div', { class: 'gd-place' }, mapFigure(x.k, d), h('p', { class: 'meta gd-where', text: set[1] }));
-  return h('section', { class: `gd-ch gd-${where}` }, text, place, nodes.length ? btn : null, more);
+  return h('section', { class: `gd-ch gd-${where}`, 'data-gd': x.k }, text, place, h('div', { class: `gd-more${d ? ' deep' : ''}` }, deepNodes(d, x.l || [])));
 }
-const wordList = (w) => (w && w.length ? h('section', { class: 'gd-words' }, h('h2', { text: '낯선 말' }), h('dl', {}, w.map(([a, b]) => h('div', {}, h('dt', { text: a }), h('dd', { text: b }))))) : null);
+/** 「자세히 보기」 단추와, 누르면 열리는 칸. 안의 내용은 처음 열 때 만듭니다 */
+function moreBlock(make) {
+  const box = h('div', { class: 'gd-all', hidden: true });
+  const btn = h('button', { type: 'button', class: 'btn gd-open', 'aria-expanded': 'false' }, icon('book'), h('span', { text: '자세히 보기' }));
+  const set = (on) => {
+    if (on && !box.firstChild) box.append(...[...make(), h('button', { type: 'button', class: 'btn gd-open', onclick: () => (set(false), btn.scrollIntoView({ block: 'center' })) }, icon('book'), h('span', { text: '간단히 보기' }))].filter(Boolean));
+    box.hidden = !on;
+    btn.lastChild.textContent = on ? '간단히 보기' : '자세히 보기';
+    btn.setAttribute('aria-expanded', String(on));
+  };
+  btn.addEventListener('click', () => set(box.hidden));
+  return [btn, box];
+}
 function renderGuide(date, guide, deep) {
   if (!guide) return stepTo(date, 'read');
   patchRec((r) => (r.seen[date] = 1));
+  const keys = yearKeys(date);
+  const words = wordsOf(guide, deep);
+  const refs = (t) => keys.filter((k) => halfOf(k) === t).map((k) => chapterOf(k).ref).join(', ');
+  const story = HALVES.filter(([t]) => refs(t)).map(([t, name]) => h('section', { class: 'gd-half' }, h('h2', {}, name, h('span', { text: refs(t) })), storyOf(guide, deep, t).map((p) => h('p', { text: p }))));
+  const all = moreBlock(() => {
+    const list = h('div', { class: 'gd-list' }, guide.ch.map((x) => guideChapter(x, deep)));
+    const w = wordList(words);
+    const jump = (name, el) => h('button', { type: 'button', class: 'btn', onclick: () => el().scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, name);
+    const nav = h('nav', { class: 'gd-jump', 'aria-label': '바로 가기' }, guide.ch.map((x, i) => jump(chapterOf(x.k).ref, () => list.children[i])), w ? jump('낯선 말', () => w) : null);
+    return [nav, eraBoard(keys), ...keys.map(chapterOf).filter((x) => x.c === 1 && Y.books.get(x.b).intro).map(bookIntro), list, w];
+  });
   app.replaceChildren(
     h(
       'div',
       { class: 'step-page' },
       stepHead(date, 'guide'),
-      h('div', { class: 'gd gd-wide' }, h('h1', { text: guide.t }), eraBoard(yearKeys(date)), yearKeys(date).map(chapterOf).filter((x) => x.c === 1 && Y.books.get(x.b).intro).map(bookIntro), h('div', { class: 'gd-list' }, guide.ch.map((x) => guideChapter(x, deep))), wordList(guide.w)),
+      h('div', { class: 'gd gd-wide' }, h('h1', { text: guide.t }), h('div', { class: 'gd-halves' }, story), all),
       h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (playChapters(date, firstUnread(date)), stepTo(date, 'read')) }, icon('play'), '영상 보기'), h('button', { type: 'button', class: 'btn primary big grow', onclick: () => stepTo(date, 'read') }, '말씀 읽기')),
     ),
   );
 }
+/** 읽는 화면 옆 칸: 그 장의 짧은 이야기, 누르면 나머지 모두 */
+function guideAside(date, guide, deep, k) {
+  const g = guide.ch.find((x) => x.k === k);
+  const t = halfOf(k);
+  const alone = yearKeys(date).filter((x) => halfOf(x) === t).length === 1;
+  const story = alone || !g ? storyOf(guide, deep, t) : [g.s, (g.l || [])[0]].filter(Boolean);
+  return [h('p', { class: 'rd-side-t', text: guide.t }), h('section', { class: 'gd-ch gd-half' }, h('h2', { text: chapterOf(k).ref }), story.map((p) => h('p', { text: p }))), ...moreBlock(() => [eraMini(k), g ? guideChapter(g, deep, 'side') : null, wordList(wordsOf(guide, deep), t)])];
+}
 
 /* ---------- 2. 말씀 읽기 ---------- */
 function renderRead(date, guide, key, deep) {
+  if (gameCanSave() && !gameState) ensureGameState(false).catch(() => {});
   const keys = yearKeys(date);
   let cur = keys.includes(key) ? key : keys.find((k) => !doneOf(date).includes(k)) || keys[0];
   let ver = savedVersion();
@@ -587,8 +637,7 @@ function renderRead(date, guide, key, deep) {
   };
   const guideSide = () => {
     if (!guide) return [h('p', { class: 'meta', text: '이 날의 설명은 아직 준비하고 있어요.' })];
-    const g = guide.ch.find((x) => x.k === cur);
-    return [h('p', { class: 'rd-side-t', text: guide.t }), eraMini(cur), g ? guideChapter(g, deep, 'side') : null, wordList(guide.w)];
+    return guideAside(date, guide, deep, cur);
   };
   const drawSide = () => side.set([{ k: cur, a: 1, b: 999 }]);
   const drawFoot = () => {
@@ -607,15 +656,18 @@ function renderRead(date, guide, key, deep) {
       go.textContent = nextKey ? `${already ? '' : '다 읽었어요, '}${chapterOf(nextKey).ref}으로` : '다 읽었어요';
       go.addEventListener('click', async () => {
         go.disabled = true;
+        const before = cardsNow();
         const saving = already ? Promise.resolve({}) : markRead(date, cur);
         if (nextKey) {
           show(nextKey);
+          showNewCards(before, '이어서 읽기');
           return;
         }
         go.textContent = auth.user ? '도장을 찍는 중…' : '다 읽었어요';
         const r = await saving;
         yearJustStamped = r.stamped ? { date, ...r } : null;
         if (r.stamped || r.guestDone) await stampScene(date, r, guide ? '퀴즈 풀러 가기' : '일독 메뉴로');
+        if (location.hash.startsWith(`#/y/${date}/read`)) await showNewCards(before, '카드첩에 넣고 계속');
         if (location.hash.startsWith(`#/y/${date}/read`)) guide ? stepTo(date, 'quiz') : backToMenu(date);
       });
     }
@@ -695,6 +747,7 @@ function renderStamp(date, guide) {
     else copyText(text);
   };
   const next = addDays(date, 1);
+  const near = nearCard(yearKeys(date));
   app.replaceChildren(
     h(
       'div',
@@ -703,7 +756,7 @@ function renderStamp(date, guide) {
       h(
         'section',
         { class: 'stamp-side' },
-        just && just.books && just.books.length ? h('p', { class: 'notice' }, h('strong', { text: `${withEul(just.books.join(', '))} 끝까지 읽었어요` }), h('span', { text: '도장 달력에 책 도장이 생겼어요.' })) : null,
+        just && just.books && just.books.length ? h('p', { class: 'notice' }, h('strong', { text: `${withEul(just.books.join(', '))} 끝까지 읽었어요` }), h('span', { text: '책 도장과 인물 카드가 생겼어요.' }), h('a', { class: 'btn', href: '#/g/cards' }, '카드첩 보기')) : near ? h('div', { class: 'row-line' }, h('p', {}, h('strong', { text: nearText(near) }), h('br'), h('span', { class: 'meta', text: '한 권을 다 읽으면 인물 카드를 받아요' })), h('a', { class: 'btn', href: '#/g/cards' }, '카드첩')) : null,
         just && just.gain ? h('div', { class: 'stamp-game' }, h('span', { class: 'arch small' }, avatarNode(gameLook(), { size: 84, frame: false, mood: 'cheer' })), h('p', {}, h('strong', { text: '게임 도장도 함께 찍혔어요' }), h('br'), h('span', { class: 'meta', text: `경험치 ${just.gain.xp}, 달란트 ${numEul(just.gain.talents)} 받았어요.` }))) : null,
         h('div', { class: 'row-line' }, h('p', {}, h('strong', { text: '내일도 알려 드릴까요?' }), h('br'), h('span', { class: 'meta', text: '원하는 시각에 보내요' })), h('a', { class: 'btn', href: '#/y/alarm' }, '시각 고르기')),
         mediaRows(date),
@@ -774,7 +827,7 @@ function renderCalendar(ymArg) {
         missedList.length ? h('div', { class: 'notice row' }, h('p', {}, h('strong', { text: '밀려도 괜찮아요' }), h('br'), h('span', { text: `지난 ${missedList.length}일은 천천히 채워요` })), h('a', { class: 'btn primary', href: `#/y/${missedList[0]}` }, '채우기')) : null,
         bar('구약', sum(false)),
         bar('신약', sum(true)),
-        h('h2', { text: `책 도장 ${books.filter((b) => b.full).length}권` }),
+        h('div', { class: 'row-line' }, h('h2', { text: `책 도장 ${books.filter((b) => b.full).length}권` }), h('a', { class: 'btn', href: '#/g/cards' }, '카드첩 보기')),
         h('ul', { class: 'books' }, books.map((b) => h('li', { class: b.full ? 'full' : b.k ? 'some' : '', title: b.name }, h('strong', { text: b.short }), h('span', { text: b.full ? '완독' : `${b.k}/${b.n}` })))),
       ),
     ),
