@@ -297,12 +297,14 @@ function lectureRow(date) {
   const chs = [...new Set(all.flatMap((x) => x.v.map((v) => v.ch)))];
   return mediaRow('play', '본문 설교와 강의', `${n}편, ${chs.slice(0, 2).join(', ')}${chs.length > 2 ? ` 외 ${chs.length - 2}곳` : ''}`, () => openLectures(date), all.flatMap((x) => x.v.map((v) => v.id)));
 }
+/** 앞에 붙은 날짜와 빗금을 덜어 읽기 쉽게 */
+const lecTitle = (t) => t.replace(/^\s*\d{4}[년.-]\s*\d{1,2}[월.-]\s*\d{1,2}일?\s*(?:\([^)]{1,3}\))?\s*[/|]?\s*/, '').replace(/\s*\/\s*/g, ', ').replace(/\s*\|\s*분당우리교회 새벽기도회$/, '');
 function openLectures(date) {
   const close = openSheet(
     '본문 설교와 강의',
     h('ul', { class: 'lec' }, lecturesOf(date).map(({ k, v }) => {
       const list = v.map((x) => ({ id: x.id, title: `${x.t} · ${x.ch}` }));
-      return h('li', {}, h('h3', { text: chapterOf(k).ref }), v.map((x, i) => mediaRow('play', x.t, `${x.ch}, ${x.m}분`, () => (close(), startPlayback(x.id, list[i].title, { queue: list.slice(i + 1), playlist: list })), x.id)));
+      return h('li', {}, h('h3', { text: chapterOf(k).ref }), v.map((x, i) => mediaRow('play', lecTitle(x.t), `${x.ch}, ${x.m}분`, () => (close(), startPlayback(x.id, list[i].title, { queue: list.slice(i + 1), playlist: list })), x.id)));
     })),
   );
 }

@@ -85,7 +85,7 @@ export const LECTURE_CHANNELS = [
 /** 제목이 그 장을 다루는지. 「로마서 2:1-16」 「롬 2장」 「스가랴 9-14장」 은 맞고, 「로마서 2강」 은 아닙니다. 다루는 장 수를 돌려줍니다 (아니면 0) */
 export function lectureSpan(title, name, short, c) {
   const t = String(title || '').replace(/[\u200b-\u200f\ufeff]/g, '').replace(/[~–—〜]/g, '-');
-  if (/통독|성경\s*읽기|낭독|찬양|워십|특송|shorts/i.test(t)) return 0;
+  if (/통독|성경\s*읽기|낭독|찬양|워십|특송|어린이|유치부|유아|shorts/i.test(t)) return 0;
   let best = 0;
   for (const b of new Set([name, short].filter(Boolean)))
     for (const m of t.matchAll(new RegExp(`(^|[^가-힣])${b}\\s*(?:제\\s*)?(\\d{1,3})\\s*([장편]?)\\s*(?::\\s*\\d+[상하]?)?(?:\\s*-\\s*(\\d{1,3})\\s*(:\\s*\\d+)?\\s*([장편]?))?\\s*([강회번부과]?)`, 'g'))) {
