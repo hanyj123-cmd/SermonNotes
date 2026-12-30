@@ -522,7 +522,7 @@ function leaveFlow(base) {
 }
 
 /* ---------- 1. 알고 읽기 ---------- */
-const HALVES = [['o', '구약'], ['n', '신약']];
+const HALVES = ['o', 'n']; // 구약 · 신약
 const halfOf = (k) => (Number(k.split('.')[0]) < 40 ? 'o' : 'n');
 /** 처음 보이는 짧은 이야기 두 문단. 새벽에 만든 글이 있으면 그것, 없으면 장마다의 짧은 설명을 이어서 */
 function storyOf(guide, deep, t) {
@@ -539,14 +539,9 @@ function wordsOf(guide, deep) {
   const w = guide.w || [];
   return w.length && w.every((x) => x[2] === 'o' || x[2] === 'n') ? { o: w.filter((x) => x[2] === 'o'), n: w.filter((x) => x[2] === 'n') } : { all: w };
 }
-const wordRows = (w) => h('dl', {}, w.map(([a, b]) => h('div', {}, h('dt', { text: a }), h('dd', { text: b }))));
-/** 낯선 말 칸. only 를 주면 그쪽(구약 또는 신약)만 */
-function wordList(words, only = '') {
-  const w = Array.isArray(words) ? { all: words } : words || {};
-  const parts = HALVES.filter(([t]) => (!only || t === only) && w[t] && w[t].length);
-  if (parts.length) return h('section', { class: 'gd-words', id: 'gd-words' }, h('h2', { text: '낯선 말' }), h('div', { class: 'gd-words-2' }, parts.map(([t, name]) => h('div', {}, only ? null : h('h3', { text: name }), wordRows(w[t])))));
-  return w.all && w.all.length ? h('section', { class: 'gd-words', id: 'gd-words' }, h('h2', { text: '낯선 말' }), wordRows(w.all)) : null;
-}
+/** 낯선 말 목록. 한 줄 = [말, 뜻, 한자?] (한자는 뒤쪽 어느 칸에 있어도 됨) */
+const hanOf = (x) => x.slice(2).find((s) => /\p{sc=Han}/u.test(s)) || '';
+const wordList = (w) => (w && w.length ? h('section', { class: 'gd-words' }, h('h3', { text: '낯선 말' }), h('dl', {}, w.map((x) => h('div', {}, h('dt', {}, x[0], hanOf(x) ? h('span', { lang: 'ko-Hani', text: hanOf(x) }) : null), h('dd', { text: x[1] }))))) : null);
 /** 장 하나의 자세한 설명. where: 'page' 알고 읽기 화면 · 'side' 읽는 화면 옆 칸 */
 function guideChapter(x, deep, where = 'page') {
   const d = (deep && deep.ch && deep.ch[x.k]) || null;
@@ -573,21 +568,24 @@ function renderGuide(date, guide, deep) {
   patchRec((r) => (r.seen[date] = 1));
   const keys = yearKeys(date);
   const words = wordsOf(guide, deep);
-  const refs = (t) => keys.filter((k) => halfOf(k) === t).map((k) => chapterOf(k).ref).join(', ');
-  const story = HALVES.filter(([t]) => refs(t)).map(([t, name]) => h('section', { class: 'gd-half' }, h('h2', {}, name, h('span', { text: refs(t) })), storyOf(guide, deep, t).map((p) => h('p', { text: p }))));
+  const mine = (t) => keys.filter((k) => halfOf(k) === t);
+  const refOf = (k) => chapterOf(k).ref;
+  const halves = HALVES.filter((t) => mine(t).length);
+  const story = halves.map((t) => h('section', { class: 'gd-half' }, h('h2', { text: mine(t).map(refOf).join(', ') }), storyOf(guide, deep, t).map((p) => h('p', { text: p })), wordList(words[t])));
   const all = moreBlock(() => {
-    const list = h('div', { class: 'gd-list' }, guide.ch.map((x) => guideChapter(x, deep)));
-    const w = wordList(words);
-    const jump = (name, el) => h('button', { type: 'button', class: 'btn', onclick: () => el().scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, name);
-    const nav = h('nav', { class: 'gd-jump', 'aria-label': '바로 가기' }, guide.ch.map((x, i) => jump(chapterOf(x.k).ref, () => list.children[i])), w ? jump('낯선 말', () => w) : null);
-    return [nav, eraBoard(keys), ...keys.map(chapterOf).filter((x) => x.c === 1 && Y.books.get(x.b).intro).map(bookIntro), list, w];
+    const at = new Map(guide.ch.map((x) => [x.k, guideChapter(x, deep)]));
+    const groups = halves.map((t) => h('div', { class: 'gd-list' }, eraLine(mine(t), refOf), mine(t).map(chapterOf).filter((x) => x.c === 1 && Y.books.get(x.b).intro).map(bookIntro), mine(t).map((k) => at.get(k))));
+    const go = (el) => el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    // 단추를 누르면 그쪽 시대 줄부터 (한쪽에 장이 여럿이면 둘째 장부터는 그 장으로)
+    const nav = h('nav', { class: 'gd-jump', 'aria-label': '바로 가기' }, halves.map((t, n) => mine(t).map((k, i) => h('button', { type: 'button', class: 'btn', onclick: () => go(i ? at.get(k) : groups[n]) }, refOf(k)))));
+    return [keys.length > 1 ? nav : null, ...groups];
   });
   app.replaceChildren(
     h(
       'div',
       { class: 'step-page' },
       stepHead(date, 'guide'),
-      h('div', { class: 'gd gd-wide' }, h('h1', { text: guide.t }), h('div', { class: 'gd-halves' }, story), all),
+      h('div', { class: 'gd gd-wide' }, h('h1', { text: guide.t }), h('div', { class: 'gd-halves' }, story), wordList(words.all), all),
       h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (playChapters(date, firstUnread(date)), stepTo(date, 'read')) }, icon('play'), '영상 보기'), h('button', { type: 'button', class: 'btn primary big grow', onclick: () => stepTo(date, 'read') }, '말씀 읽기')),
     ),
   );
@@ -598,7 +596,8 @@ function guideAside(date, guide, deep, k) {
   const t = halfOf(k);
   const alone = yearKeys(date).filter((x) => halfOf(x) === t).length === 1;
   const story = alone || !g ? storyOf(guide, deep, t) : [g.s, (g.l || [])[0]].filter(Boolean);
-  return [h('p', { class: 'rd-side-t', text: guide.t }), h('section', { class: 'gd-ch gd-half' }, h('h2', { text: chapterOf(k).ref }), story.map((p) => h('p', { text: p }))), ...moreBlock(() => [eraMini(k), g ? guideChapter(g, deep, 'side') : null, wordList(wordsOf(guide, deep), t)])];
+  const words = wordsOf(guide, deep);
+  return [h('p', { class: 'rd-side-t', text: guide.t }), h('section', { class: 'gd-ch gd-half' }, h('h2', { text: chapterOf(k).ref }), story.map((p) => h('p', { text: p })), wordList(words[t] || words.all)), ...moreBlock(() => [eraLine([k], (x) => chapterOf(x).ref), g ? guideChapter(g, deep, 'side') : null])];
 }
 
 /* ---------- 2. 말씀 읽기 ---------- */

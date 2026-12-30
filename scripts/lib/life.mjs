@@ -1,5 +1,5 @@
 // 생명의 삶 본문으로 하루 묵상 자료 만들기 (글은 모두 새로 씁니다)
-import { SYSTEM, WORD_RULE, QUIZ_RULES, passage, text, cleanQuestion, copiesVerse, sureQuestions, pickQuestions, placeAnswers } from './guide.mjs';
+import { SYSTEM, WORD_RULE, hanja, QUIZ_RULES, passage, text, cleanQuestion, copiesVerse, sureQuestions, pickQuestions, placeAnswers } from './guide.mjs';
 
 export const LIFE_QUIZ = 5;
 
@@ -34,7 +34,7 @@ ${passage(reading)}
 { "t": "오늘 묵상의 제목 (20자 안팎)",
   "p": "줄거리. 이 본문에서 누가 무엇을 하고 무슨 일이 있는지 차례대로 3~5문장 (150~260자)",
   "g": ["묵상 길잡이 첫 문단 (200~320자): 이 본문이 놓인 큰 이야기와 배경. 언제 어디서 누구에게 한 말인지, 앞에서 무슨 일이 있었는지", "묵상 길잡이 둘째 문단 (200~320자): 이 본문이 하나님에 대해, 예수님에 대해 무엇을 보여 주는지. 어디에 마음을 두고 천천히 읽으면 좋을지"],
-  "w": [ ["본문에 나온 어려운 말", "쉬운 뜻풀이 한 문장"] ],
+  "w": [ ["본문에 나온 어려운 말", "쉬운 뜻풀이 한 문장", "한자 (순우리말이면 빈칸)"] ],
   "th": ["묵상 질문 2개"],
   "ap": ["오늘 바로 해 볼 일 3가지"],
   "pr": ["따라 하는 기도. 3~4문단"],
@@ -55,7 +55,7 @@ export function checkLife(g) {
     t: text(g?.t, 60),
     p: text(g?.p, 700),
     g: list(g?.g, 3, 900),
-    w: (Array.isArray(g?.w) ? g.w : []).map((x) => [text(x?.[0], 40), text(x?.[1], 300)]).filter((x) => x[0] && x[1]).slice(0, 8),
+    w: (Array.isArray(g?.w) ? g.w : []).map((x) => [text(x?.[0], 40), text(x?.[1], 300), ...hanja(x)]).filter((x) => x[0] && x[1]).slice(0, 8),
     th: list(g?.th, 2, 300),
     ap: list(g?.ap, 3, 160),
     pr: list(g?.pr, 6, 500),

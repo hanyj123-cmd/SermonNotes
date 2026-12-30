@@ -27,7 +27,7 @@ export function checkDeep(d, keys) {
     const st = d.story && d.story[t];
     say(Array.isArray(st) && st.length === 2 && st.every((p) => isText(p, 80, 240)), `story.${t}: ${name} 이야기 두 문단, 한 문단 80~240자`);
     const w = d.words && d.words[t];
-    say(Array.isArray(w) && w.length >= 3 && w.length <= 6 && w.every((x) => isText(x[0], 1, 20) && isText(x[1], 5, 90)), `words.${t}: ${name} 낯선 말 3~6개, 뜻 5~90자`);
+    say(Array.isArray(w) && w.length >= 3 && w.length <= 6 && w.every((x) => isText(x[0], 1, 20) && isText(x[1], 5, 90) && (x[2] === undefined || /^[\p{sc=Han} ]{1,12}$/u.test(x[2]))) && w.filter((x) => x[2]).length >= 2, `words.${t}: ${name} 낯선 말 3~6개, 뜻 5~90자, 한자어는 셋째 칸에 한자만 (둘 이상)`);
   }
   for (const [k, x] of Object.entries(d.ch)) {
     const at = (m) => `${k}: ${m}`;

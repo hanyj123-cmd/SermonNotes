@@ -23,7 +23,7 @@ export const QUIZ_RULES = `· 모든 장에서 고루, 본문을 읽었으면 �
 · 질문은 본문을 옆에 두지 않아도 무엇을 묻는지 알 수 있게 (누가, 어느 장면인지) 쓰세요.
 · 풀이는 한두 문장. 「로마서 10장 9절이에요.」처럼 어디인지로 시작하고, 보기 번호를 말하지 마세요.`;
 
-export const WORD_RULE = '본문에 적힌 그대로의 말만. 교회에 오래 다닌 어른도 뜻을 똑똑히 말하기 어려운 말로 고르세요 (예: 속량, 화목제물, 소제, 전제, 우림과 둠밈, 반열, 규빗). 삯, 고발, 장로, 세례, 예배처럼 다 아는 쉬운 말은 빼세요.';
+export const WORD_RULE = `본문에 적힌 그대로의 말만. 다음 세 가지에서 고르세요. (1) 요즘 쓰지 않거나 성경에만 나오는 말 (느디님 사람, 반열), (2) 한자어라서 글자를 모르면 뜻을 짐작하기 어려운 말 (속량, 간과하심, 이면적), (3) 아는 말 같은데 여기서는 뜻이 다른 말 (지체, 공포). 사람 이름과 고발, 장로, 세례처럼 다 아는 쉬운 말은 빼세요. 한자어면 한자를 꼭 적되, 정확히 아는 것만 적으세요.`;
 
 export const passage = (reading) => reading.map((p) => `[${p.book} ${p.chapter}장] (장 번호 ${p.k})\n${p.verses.map((v) => `${v.n} ${v.text}`).join('\n')}`).join('\n\n');
 export const refsOf = (reading) => reading.map((p) => `${p.book} ${p.chapter}${p.k.startsWith('19.') ? '편' : '장'}`).join(', ');
@@ -41,7 +41,7 @@ ${passage(reading)}
      "s": "간단한 설명 2~3문장 (90~150자). 지금 이야기가 어디쯤 와 있고 이 장에서 무슨 일이 있는지",
      "l": ["자세한 설명 문단 2~3개, 각 120~220자. 앞뒤 흐름과 배경, 읽다가 막힐 만한 곳, 본문이 하나님에 대해 보여 주는 것"],
      "v": "눈여겨볼 절 (예: 5절 / 1절과 5절)", "q": "그 절에서 살펴볼 것 한 문장 질문" } ],
-  "w": [ ["본문에 나온 낯선 말", "쉬운 뜻풀이 한 문장", "구약 장의 말이면 o, 신약 장의 말이면 n"] ],
+  "w": [ ["본문에 나온 낯선 말", "쉬운 뜻풀이 한 문장", "구약 장의 말이면 o, 신약 장의 말이면 n", "한자 (순우리말이나 소리만 옮긴 이름이면 빈칸)"] ],
   "q": [ { "k": "문제가 나온 장 번호", "q": "질문", "o": ["보기 4개"], "a": 정답 번호(0부터), "y": "풀이" } ],
   "th": ["생각해 보기 질문 2개"] }
 
@@ -75,6 +75,8 @@ ${passage(reading)}
 ${qs.map((x, i) => `${i + 1}. ${x.q}\n${x.o.map((o, j) => `  ${j}) ${o}`).join('\n')}`).join('\n\n')}`;
 
 /* ---------- 모양 확인 ---------- */
+/** 한 줄에 적힌 한자 (없으면 빈 목록) */
+export const hanja = (x) => (Array.isArray(x) ? x.slice(2).filter((s) => /^[\p{sc=Han} ]{1,12}$/u.test(String(s).trim()) && String(s).trim()).slice(0, 1).map((s) => s.trim()) : []);
 const EMOJI = /\p{Extended_Pictographic}/gu;
 export const text = (v, max) => String(v ?? '').replace(EMOJI, '').replace(/일요일/g, '주일').replace(/\s+/g, ' ').trim().slice(0, max);
 const squash = (s) => String(s || '').replace(/[^\p{L}\p{N}]/gu, '');
@@ -103,7 +105,7 @@ export function checkGuide(g, keys) {
   if (q.length !== QUIZ_COUNT || q.some((x) => !x)) throw new Error(`퀴즈가 올바르지 않습니다 (${q.filter(Boolean).length}문제)`);
   const th = (Array.isArray(g.th) ? g.th : []).map((x) => text(x, 300)).filter(Boolean);
   if (th.length !== 2) throw new Error('생각해 보기 질문이 두 개가 아닙니다');
-  const w = (Array.isArray(g.w) ? g.w : []).map((x) => [text(x?.[0], 40), text(x?.[1], 300), ...(x?.[2] === 'o' || x?.[2] === 'n' ? [x[2]] : [])]).filter((x) => x[0] && x[1]).slice(0, 12);
+  const w = (Array.isArray(g.w) ? g.w : []).map((x) => [text(x?.[0], 40), text(x?.[1], 300), ...(x?.[2] === 'o' || x?.[2] === 'n' ? [x[2]] : []), ...hanja(x)]).filter((x) => x[0] && x[1]).slice(0, 12);
   return { t, ch, w, q: q.map(({ q: qq, o, a, y }) => ({ q: qq, o, a, y })), th };
 }
 

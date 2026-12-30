@@ -111,38 +111,27 @@ const SETTINGS = {
   66: ['주후 95년쯤', '밧모섬에 갇힌 요한이 본 것을 소아시아 일곱 교회에 써 보내요.', ['밧모', '에베소', '서머나', '버가모', '두아디라', '사데', '빌라델비아', '라오디게아'], ['밧모', '에베소', '서머나', '버가모', '두아디라', '사데', '빌라델비아', '라오디게아']],
 };
 
-/* ---------- 시대표 ---------- */
-/** 구약 아홉 · 신약 다섯 시대. 지금 읽는 장의 시대가 칠해지고, 다른 시대도 눌러서 볼 수 있어요 */
-function eraBoard(keys) {
+/* ---------- 시대 줄 ---------- */
+/** 구약 또는 신약 한쪽의 시대 줄. 지금 읽는 장의 시대만 이름과 설명을 보여 줍니다 (누르는 것은 없음). keys = 그쪽 장들, refOf = 장 번호 → 이름 */
+function eraLine(keys, refOf) {
   const now = [...new Set(keys.map(eraIndex))].sort((a, b) => a - b);
-  const info = h('div', { class: 'era-info', role: 'status' });
-  const refsOf = (i) => keys.filter((k) => eraIndex(k) === i).map((k) => chapterOf(k).ref).join(', ');
-  const card = (i) => {
+  if (!now.length) return null;
+  const row = ERAS.map((e, i) => i).filter((i) => ERAS[i].t === ERAS[now[0]].t);
+  const at = (i) => Math.round((row.indexOf(i) / (row.length - 1)) * 1000) / 10;
+  // 시대가 하나면 이름을 선 아래 그 자리에, 둘 이상이면 (시편이 함께 있는 날) 설명마다 이름을 붙입니다
+  const line = h(
+    'div',
+    { class: `era-line${now.length > 1 ? ' two' : ''}`, 'aria-hidden': 'true' },
+    h('u', { style: `width:${at(now[now.length - 1])}%` }),
+    row.map((i) => h('i', { class: now.includes(i) ? 'on' : at(i) < at(now[now.length - 1]) ? 'past' : '', style: `left:${at(i)}%` })),
+    now.length > 1 ? null : h('b', { style: `left:${at(now[0])}%;transform:translateX(-${at(now[0])}%)`, text: ERAS[now[0]].n }),
+  );
+  const about = now.map((i) => {
     const e = ERAS[i];
-    return h('section', { class: 'era-card' }, h('h3', {}, e.n, now.includes(i) ? h('span', { class: 'era-now', text: `오늘 ${refsOf(i)}` }) : null), h('p', { class: 'era-y', text: e.y }), h('p', { class: 'era-p', text: e.p }), h('dl', {}, h('div', {}, h('dt', { text: '만나는 사람' }), h('dd', { text: e.w })), h('div', {}, h('dt', { text: '이때의 책' }), h('dd', { text: e.b }))));
-  };
-  const btns = ERAS.map((e, i) => h('button', { type: 'button', class: `era${now.includes(i) ? ' is-now' : ''}`, 'aria-label': `${e.n}, ${e.y}${now.includes(i) ? ', 지금 읽는 곳' : ''}`, onclick: () => pick([i]) }, h('span', { text: e.n })));
-  const pick = (list) => {
-    btns.forEach((b, i) => b.setAttribute('aria-pressed', String(list.includes(i))));
-    info.replaceChildren(...list.map(card));
-    info.classList.toggle('two', list.length > 1);
-  };
-  const row = (t, name) => h('div', { class: 'era-row' }, h('strong', { text: name }), h('ol', { class: `era-line t${t}` }, btns.filter((_, i) => ERAS[i].t === t).map((b) => h('li', {}, b))));
-  pick(now);
-  const el = h('section', { class: 'era-board', 'aria-label': '성경 이야기에서 지금 어디쯤' }, h('h2', { text: '지금은 어느 때일까요' }), row(0, '구약'), row(1, '신약'), info);
-  // 휴대폰에서는 줄이 옆으로 길어서, 지금 시대가 보이게 밀어 둡니다
-  requestAnimationFrame(() => el.querySelectorAll('.era-line').forEach((l) => {
-    const b = l.querySelector('.is-now');
-    if (b) l.scrollLeft = b.offsetLeft - l.offsetLeft - (l.clientWidth - b.offsetWidth) / 2;
-  }));
-  return el;
-}
-/** 읽는 화면 옆 칸에 넣는 작은 시대 줄 */
-function eraMini(k) {
-  const at = eraIndex(k);
-  const e = ERAS[at];
-  const dots = (t) => h('span', { class: 'em-row', style: `--n:${ERAS.filter((x) => x.t === t).length}` }, ERAS.map((x, i) => (x.t === t ? h('i', { class: i === at ? 'on' : '' }) : null)));
-  return h('div', { class: 'era-mini' }, h('div', { class: 'em-bar', 'aria-hidden': 'true' }, dots(0), dots(1)), h('p', {}, h('strong', { text: `${e.t ? '신약' : '구약'}, ${e.n}` }), h('span', { text: e.y })));
+    const mine = now.length > 1 ? ` (${keys.filter((k) => eraIndex(k) === i).map(refOf).join(', ')})` : '';
+    return h('div', { class: 'era-about' }, h('p', { class: 'era-y' }, now.length > 1 ? h('strong', { text: e.n }) : null, h('span', { text: `${e.y}${mine}` })), h('p', { class: 'era-p', text: e.p }), h('p', { class: 'era-w', text: `만나는 사람: ${e.w}` }));
+  });
+  return h('section', { class: 'era' }, h('h3', { text: '지금은 어느 때일까요' }), line, about);
 }
 
 /* ---------- 지도 ---------- */

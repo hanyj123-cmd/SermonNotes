@@ -1528,7 +1528,7 @@ function yearCheckGuide(g) {
   if (q.length !== 10) throw new Error('퀴즈는 10문제여야 합니다. (지금 ' + q.length + '문제)');
   const th = (Array.isArray(g.th) ? g.th : []).map(function (t) { return text(t, 300); }).filter(Boolean);
   if (th.length !== 2) throw new Error('생각해 보기 질문은 두 개여야 합니다.');
-  const w = (Array.isArray(g.w) ? g.w : []).map(function (x) { const p = [text(x && x[0], 40), text(x && x[1], 300)]; return x && (x[2] === 'o' || x[2] === 'n') ? p.concat(x[2]) : p; }).filter(function (x) { return x[0] && x[1]; }).slice(0, 12);
+  const w = (Array.isArray(g.w) ? g.w : []).map(function (x) { const p = [text(x && x[0], 40), text(x && x[1], 300)]; return Array.isArray(x) ? p.concat(x.slice(2, 4).map(function (s) { return text(s, 12); }).filter(Boolean)) : p; }).filter(function (x) { return x[0] && x[1]; }).slice(0, 12);
   return { t: text(g.t, 80), ch: ch, w: w, q: q, th: th };
 }
 
