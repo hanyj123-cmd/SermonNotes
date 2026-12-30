@@ -43,7 +43,7 @@ function replaceTo(hash) {
 }
 
 function drawHeader() {
-  document.getElementById('tools').replaceChildren(lookButton(), h('button', { type: 'button', class: 'icon-btn', 'aria-label': auth.user ? '내 계정' : '로그인', onclick: openAccountSheet }, icon('user')));
+  document.getElementById('tools').replaceChildren(themeButton(), lookButton(), h('button', { type: 'button', class: 'icon-btn', 'aria-label': auth.user ? '내 계정' : '로그인', onclick: openAccountSheet }, icon('user')));
 }
 /** 새 기록이 오면, 입력하거나 문제를 푸는 중이 아닐 때만 다시 그립니다 */
 function redrawQuietly() {

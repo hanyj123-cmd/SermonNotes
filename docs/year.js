@@ -90,7 +90,7 @@ const numEul = (n) => `${n}${/[2459]$/.test(String(n)) ? '를' : '을'}`;
 const yearQuizForGame = (g) => ({ multiple_choice: (g.q || []).map((x) => ({ question: x.q, options: x.o, answer_index: x.a, explanation: x.y })) });
 
 /* ---------- 공개 ---------- */
-const yearOpenAt = () => (Y.index && Y.index.openAt) || '2027-01-01';
+const yearOpenAt = () => (Y.index && Y.index.openAt) || '2026-12-29';
 const yearPreview = () => store.get(YEAR_PREVIEW_KEY, false) === true;
 const yearIsOpen = () => localToday() >= yearOpenAt() || yearPreview();
 
@@ -364,7 +364,6 @@ async function renderYear(a, b, c) {
   if (a === 'cal') return renderCalendar(b);
   if (a === 'alarm') return renderAlarm();
   const date = isDate(a) && yearKeys(a) ? a : yearDefaultDay();
-  if (!auth.user && date > localToday() && date !== yearDefaultDay()) return app.replaceChildren(h('div', { class: 'narrow' }, h('div', { class: 'empty' }, h('p', {}, h('strong', { text: '오늘 말씀까지 볼 수 있어요.' })), h('p', { text: '로그인하면 앞날 본문도 미리 볼 수 있어요.' }), h('div', { class: 'row-center' }, h('a', { class: 'btn', href: '#/y' }, '오늘 말씀으로'), h('button', { class: 'btn primary', type: 'button', onclick: openAccountSheet }, '로그인')))));
   const guide = await loadGuide(date);
   if (location.hash !== at) return;
   if (auth.user) loadNote(dailyIdOf(date)).then((n) => {
@@ -464,7 +463,7 @@ function flowHead(steps, cur, menuName, base) {
     { class: 'step-head' },
     h('a', { class: 'back-menu', href: base, onclick: (e) => (e.preventDefault(), leaveFlow(base)) }, icon('prev'), h('span', { text: menuName })),
     h('nav', { class: 'step-nav', 'aria-label': '순서' }, steps.map(([k, t], i) => h('a', { href: `${base}/${k}`, 'aria-label': t, 'aria-current': k === cur ? 'step' : false, class: i < at ? 'past' : '', onclick: (e) => (e.preventDefault(), replaceTo(`${base}/${k}`)) }, h('span', { text: t })))),
-    lookButton(),
+    h('div', { class: 'tools' }, themeButton(), lookButton()),
   );
 }
 /** 단계에서 단계로는 기록을 쌓지 않고 바꿔서, 휴대폰 뒤로 가기를 누르면 언제나 메뉴로 갑니다 */

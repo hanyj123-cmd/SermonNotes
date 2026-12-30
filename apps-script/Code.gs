@@ -12,7 +12,7 @@
 //   GITHUB_REPO       예: hanyj123-cmd/SermonNotes
 //   GITHUB_REF        (선택) 실행할 브랜치. 비워 두면 main
 
-const SERVER_VERSION = '2027.2';
+const SERVER_VERSION = '2027.3';
 
 const NOTES_SHEET = 'Notes';
 const NOTE_HEADERS = ['user_sub', 'email', 'video_id', 'memo', 'answers_json', 'checks_json', 'updated_at', 'fields_json', 'marks_json'];
@@ -1427,7 +1427,7 @@ function gameBoard(user) {
 
 const YEAR_SHEET = 'Year';
 const YEAR_HEADERS = ['date', 'guide_json', 'by', 'updated_at', 'note'];
-const YEAR_OPEN_DEFAULT = '2027-01-01';
+const YEAR_OPEN_DEFAULT = '2026-12-29';
 const YEAR_MODEL_PATTERN = /^gemini-[\w.-]{2,60}$/;
 
 function yearSheet() {

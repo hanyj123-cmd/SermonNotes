@@ -12,6 +12,7 @@ function scriptureView(id, { onVerse = null } = {}) {
     el.className = `scripture${ver === 'NIV' ? ' en' : ''}`;
     const many = parts.length > 1;
     el.replaceChildren(
+      h('p', { class: 'mk-how' }, icon('highlighter'), '절을 누르면 형광펜, 밑줄, 메모를 남길 수 있어요. 글자를 길게 눌러 고르면 그 부분에만 돼요.'),
       ...parts.flatMap(({ k, verses }) => [
         many ? h('h2', { class: 'sc-ch', text: chapterOf(k).ref }) : h('h1', { class: 'sr-only', text: chapterOf(k).ref }),
         ...verses.flatMap((v) =>

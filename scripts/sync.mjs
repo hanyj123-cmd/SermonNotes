@@ -25,7 +25,7 @@ const readJson = (p, d) => {
   }
 };
 export const AHEAD_DAYS = 8; // 며칠 앞까지 미리 만들어 둘지
-export const OPEN_DEFAULT = '2027-01-01';
+export const OPEN_DEFAULT = '2026-12-29';
 const LIFE_SHEET = 'https://docs.google.com/spreadsheets/d/1rAPRyhfAmGnX_esQ-nB2RVoozf2dCXe-t13-ILJb92I/export?format=csv&gid=0';
 const LIFE_FROM = '2026-12-01';
 

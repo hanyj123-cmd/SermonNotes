@@ -118,6 +118,8 @@ const ICON_PATHS = {
   sprout: [['path', { d: 'M12 20v-8' }], ['path', { d: 'M12 12c0-3.5-2.5-6-6.5-6 0 3.8 2.6 6 6.5 6zM12 14c0-3.2 2.3-5.5 6-5.5 0 3.5-2.4 5.5-6 5.5z' }]],
   shield: [['path', { d: 'M12 3.8l7 2.7v5c0 4.3-3 7.6-7 8.7-4-1.1-7-4.4-7-8.7v-5z' }], ['path', { d: 'M12 8v8M8.5 11.5h7' }]],
   lock: [['rect', { x: '5.5', y: '10.5', width: '13', height: '9.5', rx: '2' }], ['path', { d: 'M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5' }]],
+  sun: [['circle', { cx: '12', cy: '12', r: '4' }], ['path', { d: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.400 1.400M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400' }]],
+  moon: [['path', { d: 'M20 14.500A8.200 8.200 0 0 1 9.500 4a8.200 8.200 0 1 0 10.500 10.500z' }]],
   home: [['path', { d: 'M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z' }]],
   user: [['circle', { cx: '12', cy: '8', r: '4' }], ['path', { d: 'M4.5 20.5c1-4 4-6 7.500-6s6.500 2 7.500 6' }]],
   bell: [['path', { d: 'M6 16v-5a6 6 0 0 1 12 0v5l1.500 2h-15z' }], ['path', { d: 'M10 21h4' }]],
@@ -176,56 +178,10 @@ function inlineMd(text) {
 
 /* ---------- 유튜브 ---------- */
 const ytId = (v) => (/^[A-Za-z0-9_-]{11}$/.test(String(v || '')) ? String(v) : '');
-// 앱 안 재생은 youtube.com 플레이어를 씁니다 (개인정보 보호 모드 youtube-nocookie 가 아님):
-// 이 브라우저에서 로그인한 내 유튜브 계정(프리미엄 = 광고 없음)이 앱 안 재생에도 적용되게 하기 위해서입니다.
-// 자막(CC)은 기본으로 끕니다 (cc_load_policy=0, 재생기에서도 자막 모듈을 내림).
-const YT_EMBED_HOST = 'https://www.youtube.com';
-const ytEmbed = (id, { autoplay = true } = {}) => `${YT_EMBED_HOST}/embed/${id}?rel=0&modestbranding=1&playsinline=1&cc_load_policy=0&iv_load_policy=3${autoplay ? '&autoplay=1' : ''}&origin=${encodeURIComponent(location.origin)}`;
-const ytWatch = (id) => `https://www.youtube.com/watch?v=${id}`;
-
-function embedPlayer(id, title, opts) {
-  return h('iframe', {
-    class: 'yt-frame',
-    src: ytEmbed(id, opts),
-    title: title || '유튜브 영상',
-    allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
-    allowfullscreen: true,
-    referrerpolicy: 'strict-origin-when-cross-origin',
-  });
-}
-
-/* 프리미엄 광고: 퍼가기(임베드) 재생은 브라우저가 제3자 쿠키를 막으면 프리미엄 로그인이 적용되지 않아 광고가 나옵니다.
-   그런 기기에서는 "항상 YouTube에서 열기"를 켜 두면 재생 버튼이 유튜브(앱/사이트)를 바로 열어 프리미엄이 그대로 적용됩니다. */
-const YT_OPEN_KEY = 'sn-yt-open';
-function ytOpenPref() {
-  try {
-    return localStorage.getItem(YT_OPEN_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-function setYtOpenPref(on) {
-  try {
-    localStorage.setItem(YT_OPEN_KEY, on ? '1' : '0');
-  } catch {
-    /* 저장하지 못해도 이번 화면에서는 적용됩니다 */
-  }
-  document.querySelectorAll('.yt-open-toggle').forEach((el) => {
-    el.checked = on;
-  });
-}
-/** 재생 시작: 화면 위에 떠 있는 작은 창(float.js)에서 재생합니다. */
-function startPlayback(id, title, opts) {
-  // "광고가 나오면 YouTube 앱으로 열기"를 켜 둔 기기: 이 앱의 창 대신 YouTube 앱(사이트)에서 재생해 프리미엄(광고 없음)이 적용되게 합니다
-  if (ytOpenPref() && /^[A-Za-z0-9_-]{11}$/.test(String(id || '')) && typeof openYoutubeApp === 'function') {
-    const ids = opts && opts.playlist && opts.playlist.length > 1 ? opts.playlist.map((x) => x.id).filter((v) => /^[A-Za-z0-9_-]{11}$/.test(String(v || ''))) : null;
-    if (ids && ids.length > 1) toast('YouTube 앱에서 재생 목록으로 열어요', 2600);
-    else if (opts && opts.queue && opts.queue.length) toast('이어 듣기는 YouTube 앱에서 다음 영상을 직접 골라 주세요', 3200);
-    openYoutubeApp(id, ids);
-    return;
-  }
-  openFloatPlayer(id, title, opts); // 기본은 앱 안의 떠 있는 창에서 재생 (YouTube 앱은 창의 "YouTube" 버튼으로)
-}
+/** 재생기 API 를 못 쓸 때만 쓰는 기본 퍼가기 화면 */
+const embedPlayer = (id, title) => h('iframe', { class: 'yt-frame', src: `https://www.youtube.com/embed/${id}?playsinline=1&rel=0&modestbranding=1&autoplay=1`, title: title || '유튜브 영상', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' });
+/** 재생 시작: 언제나 이 사이트 안의 떠 있는 창(float.js)에서 */
+const startPlayback = (id, title, opts) => openFloatPlayer(id, title, opts);
 
 /* ---------- 서버(Apps Script)와 주고받기 ---------- */
 const ADMIN_URL = (window.APP_CONFIG && window.APP_CONFIG.ADMIN_API_URL) || '';
@@ -384,13 +340,29 @@ const savedTheme = () => (THEMES.some(([k]) => k === store.get(THEME_KEY, 'auto'
 function applySize(n) {
   document.documentElement.dataset.size = String(n);
 }
+const isDark = () => savedTheme() === 'dark' || (savedTheme() === 'auto' && !!window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
 function applyTheme(t) {
   const root = document.documentElement;
   if (t === 'auto') delete root.dataset.theme;
   else root.dataset.theme = t;
-  const dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? '#000000' : '#fffdea');
+  if (meta) meta.setAttribute('content', isDark() ? '#000000' : '#fffdea');
+  document.querySelectorAll('.theme-btn').forEach(paintThemeButton);
+}
+function paintThemeButton(b) {
+  b.replaceChildren(icon(isDark() ? 'sun' : 'moon'));
+  b.setAttribute('aria-label', isDark() ? '밝은 화면으로' : '어두운 화면으로');
+  b.setAttribute('title', b.getAttribute('aria-label'));
+}
+/** 밝은 화면 ↔ 어두운 화면 한 번에 바꾸기 */
+function themeButton() {
+  const b = h('button', { type: 'button', class: 'icon-btn theme-btn', onclick: () => {
+    const next = isDark() ? 'light' : 'dark';
+    store.set(THEME_KEY, next);
+    applyTheme(next);
+  } });
+  paintThemeButton(b);
+  return b;
 }
 function setSize(n) {
   store.set(SIZE_KEY, n);

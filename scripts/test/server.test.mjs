@@ -115,7 +115,7 @@ test('순위에는 별명만 보인다', () => {
 test('관리: 비밀번호, 설정, 내용 고치기', () => {
   const S = server();
   assert.equal(S.post('year_get', { password: 'no' }).ok, false);
-  assert.equal(S.post('year_get', { password: 'pw' }).settings.open_at, '2027-01-01');
+  assert.equal(S.post('year_get', { password: 'pw' }).settings.open_at, '2026-12-29');
   const r = S.post('year_set', { password: 'pw', open_at: '2027-02-01', music: [['https://youtu.be/yyZK94kA1R0', '곡 하나'], ['x', 'y']], channels: ['가', ''] });
   assert.deepEqual([r.settings.open_at, r.settings.music, r.settings.channels, r.dispatched], ['2027-02-01', [['yyZK94kA1R0', '곡 하나']], ['가'], true]);
   assert.ok(S.post('year_guide_save', { password: 'pw', date: '2027-01-04', guide: seeds['2027-01-04'] }).ok);

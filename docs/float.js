@@ -1,6 +1,6 @@
-// 떠 있는 재생 창 (끌어서 옮기기 · 크기 조절) + YouTube 앱으로 열기
+// 떠 있는 재생 창 (끌어서 옮기기 · 크기 조절). 영상은 늘 이 사이트 안에서 재생됩니다 (청년부 앱의 성경 듣기와 같은 재생기 설정).
 // 공동체성경읽기 · 새벽설교 · 기도 음악이 모두 이 창 하나에서 재생됩니다. 화면(주소)이 바뀌어도 창은 그대로 남아 계속 재생됩니다.
-// core.js 의 startPlayback 이 부릅니다. (h, ytEmbed, ytWatch, setYtOpenPref, toast 는 다른 파일의 함수)
+// core.js 의 startPlayback 이 부릅니다.
 
 const FLOAT_KEY = 'sn-float';
 const FLOAT_MIN_W = 220;
@@ -9,39 +9,6 @@ const FLOAT_BAR_H = 36;
 const isAndroid = () => /Android/i.test(navigator.userAgent);
 const isIos = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isMobile = () => isAndroid() || isIos();
-
-/** YouTube 앱이 있으면 앱으로, 없으면 YouTube 사이트로 엽니다 (프리미엄 광고 제거·백그라운드 재생은 앱/사이트에서 적용됩니다) */
-function openYoutubeApp(id, playlistIds) {
-  // 여러 영상이면 YouTube 가 즉석 재생 목록(watch_videos, 최대 50개)으로 열어 줍니다
-  const many = Array.isArray(playlistIds) && playlistIds.length > 1;
-  const web = many ? `https://www.youtube.com/watch_videos?video_ids=${playlistIds.slice(0, 50).join(',')}` : ytWatch(id);
-  if (isAndroid()) {
-    location.href = `intent://${web.replace(/^https:\/\//, '')}#Intent;scheme=https;package=com.google.android.youtube;S.browser_fallback_url=${encodeURIComponent(web)};end`;
-    return;
-  }
-  if (isIos() && many) {
-    location.href = web; // 아이폰: 주소를 열면 YouTube 앱이 있을 때 앱이 이어받습니다
-    return;
-  }
-  if (isIos()) {
-    let left = false;
-    const onHide = () => {
-      if (document.hidden) left = true;
-    };
-    document.addEventListener('visibilitychange', onHide);
-    location.href = `youtube://www.youtube.com/watch?v=${id}`;
-    setTimeout(() => {
-      document.removeEventListener('visibilitychange', onHide);
-      if (!left && !document.hidden) {
-        // 앱이 없거나 열리지 않은 경우: 사이트로 엽니다 (팝업 차단으로 안 열리면 안내)
-        const w = window.open(web, '_blank', 'noopener');
-        if (!w) toast('YouTube 앱이 열리지 않으면 재생 창의 "YouTube" 링크를 눌러 주세요', 3500);
-      }
-    }, 1600);
-    return;
-  }
-  window.open(web, '_blank', 'noopener');
-}
 
 let floatEl = null;
 
@@ -132,9 +99,8 @@ function buildFloat() {
   st.y = typeof saved.y === 'number' ? saved.y : window.innerHeight - floatHeight(st.w) - 16;
 
   const titleEl = h('span', { class: 'fp-title' });
-  const link = h('a', { class: 'fp-btn', target: '_blank', rel: 'noopener noreferrer', title: 'YouTube 앱·사이트에서 열기' }, icon('external'), 'YouTube');
   const closeBtn = h('button', { class: 'fp-btn fp-close', type: 'button', 'aria-label': '재생 창 닫기', title: '닫기' }, icon('close'));
-  const bar = h('div', { class: 'fp-bar', title: '끌어서 옮기기' }, h('span', { class: 'fp-grip', 'aria-hidden': 'true' }, icon('grip')), titleEl, link, closeBtn);
+  const bar = h('div', { class: 'fp-bar', title: '끌어서 옮기기' }, h('span', { class: 'fp-grip', 'aria-hidden': 'true' }, icon('grip')), titleEl, closeBtn);
   const body = h('div', { class: 'fp-body' });
 
   // 조절 막대: 진행 막대 / 뒤로 15초 · 재생 · 앞으로 15초 · 배속 · 볼륨
@@ -152,15 +118,12 @@ function buildFloat() {
     h('div', { class: 'fp-row' }, seek, timeEl),
     h('div', { class: 'fp-row' }, back15, playBtn, fwd15, speedSel, h('span', { class: 'fp-volwrap' }, muteBtn, vol)),
   );
-  // 광고가 나올 때: 켜 두면 재생 버튼이 이 창 대신 YouTube 앱(프리미엄 로그인)으로 바로 열립니다
-  const adToggle = h('input', { class: 'yt-open-toggle', type: 'checkbox', id: 'fp-yt-open' });
-  const adRow = h('label', { class: 'fp-adrow', for: 'fp-yt-open', title: '프리미엄 광고 제거는 YouTube 앱·사이트에서 적용돼요' }, adToggle, h('span', { text: '광고가 나오면 체크 · 앞으로 YouTube 앱으로 열기' }));
   // 재생 목록 (전체 이어 듣기): 지금 재생 중인 영상이 표시되고, 누르면 그 영상으로 이동합니다
   const listBox = h('details', { class: 'fp-list', open: true, hidden: true });
   const grip = h('div', { class: 'fp-resize', title: '끌어서 크기 조절', 'aria-hidden': 'true' });
-  const el = h('div', { class: 'float-player', role: 'dialog', 'aria-label': '재생 창' }, bar, body, controls, listBox, adRow, grip);
+  const el = h('div', { class: 'float-player', role: 'dialog', 'aria-label': '재생 창' }, bar, body, controls, listBox, grip);
   el._st = st;
-  el._els = { titleEl, link, body, controls, listBox };
+  el._els = { titleEl, body, controls, listBox };
   el._speed = savedSpeed();
   speedSel.value = String(el._speed);
 
@@ -213,28 +176,9 @@ function buildFloat() {
     grip.addEventListener('pointercancel', up);
   });
   closeBtn.addEventListener('click', closeFloatPlayer);
-  adToggle.checked = ytOpenPref();
-  adToggle.addEventListener('change', () => {
-    setYtOpenPref(adToggle.checked);
-    if (!adToggle.checked || !el._vid) return;
-    // 켠 순간 지금 보던 영상도 YouTube 앱(사이트)에서 이어서 엽니다
-    const id = el._vid;
-    const p = el._player;
-    if (p && p.pauseVideo) p.pauseVideo();
-    toast('이제 재생 버튼을 누르면 YouTube 앱으로 열려요', 2800);
-    openYoutubeApp(id);
-  });
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeFloatPlayer();
   });
-  link.addEventListener('click', (e) => {
-    if (!isMobile() || !el._vid) return; // 휴대폰에서는 YouTube 앱으로 바로 엽니다
-    e.preventDefault();
-    const p = el._player;
-    if (p && p.pauseVideo) p.pauseVideo();
-    openYoutubeApp(el._vid);
-  });
-
   // 조절 버튼 → 재생기
   const P = () => (el._player && el._player.getPlayerState ? el._player : null);
   const jump = (sec) => {
@@ -340,8 +284,9 @@ function mountPlayer(id, title) {
       if (floatEl !== el || el._vid !== id || !holder.isConnected) return;
       el._player = new YT.Player(holder, {
         videoId: id,
-        host: YT_EMBED_HOST, // youtube.com — 내 유튜브 계정(프리미엄)으로 재생
-        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, iv_load_policy: 3, origin: location.origin },
+        width: '100%',
+        height: '100%',
+        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1 },
         events: {
           onReady: (e) => {
             const vol = el.querySelector('.fp-vol');
@@ -413,11 +358,10 @@ function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null 
   }
   floatEl._queue = queue.filter((q) => ytId(q.id));
   floatEl._list = playlist ? playlist.filter((q) => ytId(q.id)) : [];
-  const { titleEl, link } = floatEl._els;
+  const { titleEl } = floatEl._els;
   floatEl._onEnd = onEnd; // 영상 하나가 끝날 때마다 부릅니다 (읽음 표시)
   floatEl._vid = id;
   titleEl.textContent = title || '재생 중';
-  link.setAttribute('href', ytWatch(id));
   mountPlayer(id, title);
   floatEl.hidden = false;
   paintFloatList(floatEl);

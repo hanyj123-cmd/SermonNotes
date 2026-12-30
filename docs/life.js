@@ -149,7 +149,7 @@ function renderLifeDay(date, guide) {
           { class: 'day-side' },
           h('ol', { class: 'steps' }, steps.map((s, i) => h('li', {}, h(s.off ? 'div' : 'a', { class: `step${s.on ? ' on' : ''}${next === s ? ' next' : ''}${s.off ? ' off' : ''}`, href: s.off ? false : `#/l/${date}/${s.key}` }, h('span', { class: 'step-n' }, s.on ? icon('tick') : String(i + 1)), h('span', { class: 'step-text' }, h('strong', { text: s.title }), h('span', { text: s.sub })), s.off ? null : icon('next'))))),
           h('a', { class: 'btn primary big wide', href: `#/l/${date}/${next ? next.key : 'read'}`, text: cta }),
-          auth.user ? null : h('p', { class: 'meta hint' }, '읽고 듣고 푸는 건 바로 할 수 있어요. 형광펜과 노트, 체크는 ', h('button', { type: 'button', class: 'link', onclick: openAccountSheet }, '로그인'), '하면 남아요.'),
+          auth.user ? null : h('p', { class: 'meta hint' }, '형광펜과 밑줄은 이 기기에 바로 남아요. 노트와 체크, 다른 기기에서 이어 보기는 ', h('button', { type: 'button', class: 'link', onclick: openAccountSheet }, '로그인'), '하면 돼요.'),
         ),
       ),
     );
