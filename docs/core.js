@@ -337,7 +337,8 @@ function savedSize() {
   const old = Number(store.get('sn-fs', 0)); // 예전 글자 크기(10~20pt)를 쓰던 기기
   return old >= 19 ? 3 : old >= 17 ? 2 : 1;
 }
-const savedTheme = () => (THEMES.some(([k]) => k === store.get(THEME_KEY, 'auto')) ? store.get(THEME_KEY, 'auto') : 'auto');
+const DARK_ON = false; // 어두운 화면은 잠시 꺼 두었습니다. 다시 켜려면 true (색은 style.css 에 그대로 있습니다)
+const savedTheme = () => (!DARK_ON ? 'light' : THEMES.some(([k]) => k === store.get(THEME_KEY, 'auto')) ? store.get(THEME_KEY, 'auto') : 'auto');
 function applySize(n) {
   document.documentElement.dataset.size = String(n);
 }
@@ -357,6 +358,7 @@ function paintThemeButton(b) {
 }
 /** 밝은 화면 ↔ 어두운 화면 한 번에 바꾸기 */
 function themeButton() {
+  if (!DARK_ON) return null;
   const b = h('button', { type: 'button', class: 'icon-btn theme-btn', onclick: () => {
     const next = isDark() ? 'light' : 'dark';
     store.set(THEME_KEY, next);
@@ -401,9 +403,9 @@ function openLookSheet() {
   const themes = h('div', { class: 'seg', role: 'group', 'aria-label': '화면 밝기' });
   const draw = () => themes.replaceChildren(...THEMES.map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(savedTheme() === k), onclick: () => (store.set(THEME_KEY, k), applyTheme(k), draw()) }, label)));
   draw();
-  openSheet('보기 설정', h('h3', { text: '글자 크기' }), sizer(), h('p', { class: 'size-sample', text: '태초에 하나님이 천지를 창조하시니라' }), h('h3', { text: '화면 밝기' }), themes);
+  openSheet(DARK_ON ? '보기 설정' : '본문 글자', h('h3', { text: '글자 크기' }), sizer(), h('p', { class: 'size-sample', text: '태초에 하나님이 천지를 창조하시니라' }), h('p', { class: 'meta', text: '성경과 설명, 주석, 질문 글자가 커져요. 메뉴와 단추는 그대로예요.' }), DARK_ON ? [h('h3', { text: '화면 밝기' }), themes] : null);
 }
-const lookButton = () => h('button', { type: 'button', class: 'icon-btn look-btn', 'aria-label': '글자 크기와 화면 밝기', onclick: openLookSheet }, h('span', { 'aria-hidden': 'true' }, '가', h('small', { text: '가' })));
+const lookButton = () => h('button', { type: 'button', class: 'icon-btn look-btn', 'aria-label': '본문 글자 크기', onclick: openLookSheet }, h('span', { 'aria-hidden': 'true' }, '가', h('small', { text: '가' })));
 
 /* ---------- 로그인 창 ---------- */
 function openAccountSheet() {

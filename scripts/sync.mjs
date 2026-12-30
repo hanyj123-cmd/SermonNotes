@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chapterVideos, lifeVideos } from './lib/videos.mjs';
 import { torontoDate, torontoHour, isDate, isSunday, fetchReading, fetchPassage } from './lib/daily.mjs';
 import { lifeSegs, parsePlanCsv, buildLife } from './lib/life.mjs';
 import { createGemini, isGeminiModel, GEMINI_DEFAULT_MODEL } from './lib/gemini.mjs';
@@ -123,6 +124,15 @@ export async function run({ store, ai, youtubeKey = '', categories = ['daily'], 
   /* ---------- 생명의 삶 묵상 ---------- */
   if (lifeDir && (categories.includes('daily') || categories.includes('life'))) {
     await runLife({ ai, dates, force, now, log, fetchImpl, fetchPart, late, workers, lifeDir, books });
+  }
+
+  /* ---------- 영상 연결 ---------- */
+  if (lifeDir && youtubeKey && !categories.includes('none')) {
+    const byName = new Map([...books.values()].map((b) => [b.name, b.b]));
+    const file = (f, fn) => fn().then((x) => fs.writeFileSync(f, JSON.stringify(x)), (e) => log(`::warning::영상을 연결하지 못했습니다: ${String(e.message || e).slice(0, 200)}`));
+    const lv = path.join(lifeDir, 'videos.json');
+    await file(lv, () => lifeVideos(readJson(lv, {}), readJson(path.join(lifeDir, 'schedule.json'), { days: {} }).days, byName, youtubeKey, { fetchImpl, log }));
+    if (categories.includes('chapter_videos')) await file(year('videos.json'), () => chapterVideos(readJson(year('videos.json'), {}), byName, youtubeKey, { fetchImpl, log }));
   }
 
   /* ---------- 그날 설교 ---------- */

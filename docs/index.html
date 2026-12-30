@@ -18,17 +18,17 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="color-scheme" content="light dark" />
+  <meta name="color-scheme" content="light" />
   <script>
-    // 저장해 둔 글자 크기와 밝기를 화면이 그려지기 전에 적용합니다 (깜빡임 방지)
+    // 저장해 둔 글자 크기를 화면이 그려지기 전에 적용합니다 (깜빡임 방지)
     try {
-      var n = JSON.parse(localStorage.getItem('sn-size')), t = JSON.parse(localStorage.getItem('sn-theme')), r = document.documentElement;
+      var n = JSON.parse(localStorage.getItem('sn-size')), r = document.documentElement;
+      r.dataset.theme = 'light'; // 어두운 화면은 잠시 꺼 두었습니다 (core.js 의 DARK_ON)
       r.dataset.size = n >= 0 && n <= 4 && n !== null ? n : 1;
-      if (t === 'light' || t === 'dark') r.dataset.theme = t;
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css?v=12.1" />
-  <link rel="stylesheet" href="game.css?v=12.1" />
+  <link rel="stylesheet" href="style.css?v=12.2" />
+  <link rel="stylesheet" href="game.css?v=12.2" />
 </head>
 <body>
   <header class="site-header">
@@ -42,18 +42,18 @@
   <main id="app"><p class="loading">불러오는 중…</p></main>
   <nav class="nav-links nav-bottom" aria-label="주 메뉴"></nav>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="config.js?v=12.1"></script>
-  <script src="core.js?v=12.1"></script>
-  <script src="float.js?v=12.1"></script>
-  <script src="game-data.js?v=12.1"></script>
-  <script src="game-art.js?v=12.1"></script>
-  <script src="game.js?v=12.1"></script>
-  <script src="notes.js?v=12.1"></script>
-  <script src="marks.js?v=12.1"></script>
-  <script src="reader.js?v=12.1"></script>
-  <script src="year.js?v=12.1"></script>
-  <script src="life.js?v=12.1"></script>
-  <script src="admin.js?v=12.1"></script>
-  <script src="app.js?v=12.1"></script>
+  <script src="config.js?v=12.2"></script>
+  <script src="core.js?v=12.2"></script>
+  <script src="float.js?v=12.2"></script>
+  <script src="game-data.js?v=12.2"></script>
+  <script src="game-art.js?v=12.2"></script>
+  <script src="game.js?v=12.2"></script>
+  <script src="notes.js?v=12.2"></script>
+  <script src="marks.js?v=12.2"></script>
+  <script src="reader.js?v=12.2"></script>
+  <script src="year.js?v=12.2"></script>
+  <script src="life.js?v=12.2"></script>
+  <script src="admin.js?v=12.2"></script>
+  <script src="app.js?v=12.2"></script>
 </body>
 </html>

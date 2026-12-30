@@ -259,7 +259,7 @@ function parseText(j) {
 function playChapters(date, from) {
   const keys = yearKeys(date);
   const list = keys.map((k) => ({ id: Y.videos[k], k, title: `${chapterOf(k).ref} · 음원: 공동체성경읽기` })).filter((x) => ytId(x.id));
-  if (!list.length) return toast('이 본문의 음원을 찾지 못했어요.');
+  if (!list.length) return toast('이 본문의 영상을 찾지 못했어요.');
   const at = Math.max(0, list.findIndex((x) => x.k === from));
   const [first, ...rest] = list.slice(at);
   startPlayback(first.id, first.title, {
@@ -274,6 +274,7 @@ function playChapters(date, from) {
     },
   });
 }
+const firstUnread = (date) => yearKeys(date).find((k) => !doneOf(date).includes(k)) || yearKeys(date)[0];
 function announce(date, r) {
   if (r.stamped) {
     toast(`${dateLabel(date, false)} 도장을 받았어요`, 2600);
@@ -396,7 +397,7 @@ function stepState(date, guide) {
   const done = doneOf(date).length;
   return [
     { key: 'guide', on: !!rec().seen[date], title: '알고 읽기', sub: guide ? '무슨 이야기인지 1분만 먼저' : '설명을 준비하고 있어요', off: !guide },
-    { key: 'read', on: allRead(date), title: '말씀 읽기', sub: allRead(date) ? '모두 읽었어요' : done ? `${keys.length}장 가운데 ${done}장 읽음` : `${['', '한', '두', '세', '네', '다섯', '여섯'][keys.length] || keys.length} 장, 읽거나 들어요` },
+    { key: 'read', on: allRead(date), title: '말씀 읽기', sub: allRead(date) ? '모두 읽었어요' : done ? `${keys.length}장 가운데 ${done}장 읽음` : `${['', '한', '두', '세', '네', '다섯', '여섯'][keys.length] || keys.length} 장, 읽거나 영상으로 보아요` },
     { key: 'quiz', on: !!q, title: '가볍게 퀴즈', sub: q ? `${q[1]}문제 가운데 ${q[0]}문제 맞음` : guide ? `읽었으면 풀 수 있는 ${guide.q.length}문제` : '퀴즈를 준비하고 있어요', off: !guide },
     { key: 'think', on: wrote, title: '생각해 보기', sub: wrote ? '노트를 적었어요' : guide ? '정답 없는 질문 두 개와 노트' : '질문을 준비하고 있어요', off: !guide },
   ];
@@ -440,7 +441,7 @@ function renderDay(date, guide) {
         !yearPreview() || localToday() >= yearOpenAt() ? null : h('p', { class: 'notice', text: `관리자 미리 보기예요. 다른 분들께는 ${dateLabel(yearOpenAt())}에 열려요.` }),
         missed.length ? h('a', { class: 'notice soft', href: '#/y/cal' }, h('strong', { text: '밀려도 괜찮아요' }), h('span', { text: `오늘 것부터 읽고, 지난 ${missed.length}일은 천천히 채워요` })) : null,
         list,
-        h('a', { class: 'btn primary big wide', href: `#/y/${date}/${cta[1]}`, text: cta[0] }),
+        h('div', { class: 'cta-row' }, h('a', { class: 'btn primary big', href: `#/y/${date}/${cta[1]}`, text: cta[0] }), h('button', { type: 'button', class: 'btn big', onclick: () => playChapters(date, firstUnread(date)) }, icon('play'), '말씀 영상 보기')),
         auth.user ? null : h('p', { class: 'meta hint' }, '읽고 듣고 퀴즈를 푸는 건 바로 할 수 있어요. 도장과 노트는 ', h('button', { type: 'button', class: 'link', onclick: openAccountSheet }, '로그인'), '하면 남아요.'),
         newBooks.map(bookIntro),
         mediaRows(date),
@@ -500,7 +501,7 @@ function renderGuide(date, guide) {
       { class: 'step-page' },
       stepHead(date, 'guide'),
       h('div', { class: 'gd' }, h('h1', { text: guide.t }), eraLine(yearKeys(date)), yearKeys(date).map(chapterOf).filter((x) => x.c === 1 && Y.books.get(x.b).intro).map(bookIntro), h('div', { class: 'gd-list' }, guide.ch.map((x) => guideChapter(x))), wordList(guide.w)),
-      h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (playChapters(date, doneOf(date).length ? yearKeys(date).find((k) => !doneOf(date).includes(k)) : yearKeys(date)[0]), stepTo(date, 'read')) }, icon('headphones'), '듣기'), h('button', { type: 'button', class: 'btn primary big grow', onclick: () => stepTo(date, 'read') }, '말씀 읽기')),
+      h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (playChapters(date, firstUnread(date)), stepTo(date, 'read')) }, icon('play'), '영상 보기'), h('button', { type: 'button', class: 'btn primary big grow', onclick: () => stepTo(date, 'read') }, '말씀 읽기')),
     ),
   );
 }
@@ -572,7 +573,7 @@ function renderRead(date, guide, key) {
         if (location.hash.startsWith(`#/y/${date}/read`)) guide ? stepTo(date, 'quiz') : backToMenu(date);
       });
     }
-    foot.replaceChildren(h('button', { type: 'button', class: 'btn big', onclick: () => playChapters(date, cur) }, icon('headphones'), '듣기'), go);
+    foot.replaceChildren(h('button', { type: 'button', class: 'btn big', onclick: () => playChapters(date, cur) }, icon('play'), '영상 보기'), go);
   };
   const show = (k) => {
     cur = k;

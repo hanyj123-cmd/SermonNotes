@@ -1,5 +1,6 @@
 // 떠 있는 재생 창 (끌어서 옮기기 · 크기 조절). 영상은 늘 이 사이트 안에서 재생됩니다 (청년부 앱의 성경 듣기와 같은 재생기 설정).
-// 공동체성경읽기 · 새벽설교 · 기도 음악이 모두 이 창 하나에서 재생됩니다. 화면(주소)이 바뀌어도 창은 그대로 남아 계속 재생됩니다.
+// 공동체성경읽기 · 새벽설교 · 기도 음악이 모두 이 창 하나에서 재생됩니다. 화면(주소)이 바뀌어도 창은 그대로 남아 계속 재생되고, 닫기(×)를 눌러야만 꺼집니다.
+// 사이트가 새로 열려도(홈 화면 앱이 다시 뜰 때 등) 닫지 않은 창은 듣던 자리에서 다시 나타납니다.
 // core.js 의 startPlayback 이 부릅니다.
 
 const FLOAT_KEY = 'sn-float';
@@ -176,9 +177,6 @@ function buildFloat() {
     grip.addEventListener('pointercancel', up);
   });
   closeBtn.addEventListener('click', closeFloatPlayer);
-  el.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeFloatPlayer();
-  });
   // 조절 버튼 → 재생기
   const P = () => (el._player && el._player.getPlayerState ? el._player : null);
   const jump = (sec) => {
@@ -242,6 +240,7 @@ function buildFloat() {
     seek.value = d ? String(Math.round((t / d) * 1000)) : '0';
     seek.style.setProperty('--fp-progress', `${d ? (t / d) * 100 : 0}%`);
     timeEl.textContent = `${fmtTime(t)} / ${fmtTime(d)}`;
+    if (t > 0 && Math.abs(t - (el._kept || 0)) >= 4) keepFloat(t);
   }
   el._tick = tick;
   el._paintPlay = (playing) => {
@@ -269,7 +268,7 @@ function captionsOff(player) {
 }
 
 /** 재생기 API로 영상을 띄웁니다. API를 못 쓰면 일반 퍼가기 화면으로 대신합니다(조절 막대는 숨김). */
-function mountPlayer(id, title) {
+function mountPlayer(id, title, start = 0) {
   const el = floatEl;
   const { body, controls } = el._els;
   controls.hidden = false;
@@ -286,7 +285,7 @@ function mountPlayer(id, title) {
         videoId: id,
         width: '100%',
         height: '100%',
-        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1 },
+        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, autoplay: 1, ...(start ? { start } : {}) },
         events: {
           onReady: (e) => {
             const vol = el.querySelector('.fp-vol');
@@ -350,7 +349,7 @@ function paintFloatList(el) {
 }
 
 /** 떠 있는 창에서 재생합니다. 이미 열려 있으면 영상만 바꿉니다. queue: 끝나면 이어서 틀 [{ id, title }] · playlist: 화면에 보여 줄 전체 재생 목록 */
-function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null } = {}) {
+function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null, start = 0 } = {}) {
   if (!ytId(id)) return;
   if (!floatEl) {
     floatEl = buildFloat();
@@ -362,14 +361,44 @@ function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null 
   floatEl._onEnd = onEnd; // 영상 하나가 끝날 때마다 부릅니다 (읽음 표시)
   floatEl._vid = id;
   titleEl.textContent = title || '재생 중';
-  mountPlayer(id, title);
+  mountPlayer(id, title, start);
+  keepFloat(start);
   floatEl.hidden = false;
   paintFloatList(floatEl);
   fitFloat(floatEl, floatEl._st); // 화면에 붙인 뒤 실제 높이로 위치를 맞춥니다
 }
 
+/** 듣던 영상과 자리를 이 탭에 적어 둡니다 (닫으면 지웁니다) */
+const FLOAT_NOW = 'sn-float-now';
+function keepFloat(t) {
+  if (!floatEl) return;
+  floatEl._kept = t;
+  try {
+    sessionStorage.setItem(FLOAT_NOW, JSON.stringify({ id: floatEl._vid, title: floatEl._els.titleEl.textContent, t: Math.floor(t), list: (floatEl._list || []).map(({ id, title }) => ({ id, title })) }));
+  } catch {
+    /* 저장 불가 환경 */
+  }
+}
+/** 닫지 않은 창이 있었으면 다시 띄웁니다 */
+function restoreFloat() {
+  try {
+    const x = JSON.parse(sessionStorage.getItem(FLOAT_NOW) || 'null');
+    if (!x || !ytId(x.id) || floatEl) return;
+    const list = Array.isArray(x.list) ? x.list : [];
+    const at = list.findIndex((y) => y.id === x.id);
+    openFloatPlayer(x.id, String(x.title || ''), { playlist: list, queue: at < 0 ? [] : list.slice(at + 1), start: Math.max(0, Math.floor(x.t) || 0) });
+  } catch {
+    /* 저장 불가 환경 */
+  }
+}
+
 function closeFloatPlayer() {
   if (!floatEl) return;
+  try {
+    sessionStorage.removeItem(FLOAT_NOW);
+  } catch {
+    /* 저장 불가 환경 */
+  }
   clearInterval(floatEl._timer);
   try {
     if (floatEl._player && floatEl._player.destroy) floatEl._player.destroy();

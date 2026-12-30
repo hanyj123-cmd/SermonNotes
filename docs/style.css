@@ -26,12 +26,12 @@
 }
 @media (min-width: 740px) { :root { --base: 18px; --pad: 36px; --head: 84px; } }
 
-/* 글자 크기 다섯 단계: 화면 전체가 rem 이라 함께 커집니다 */
-html { font-size: var(--base); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg); }
-html[data-size='0'] { font-size: calc(var(--base) * 0.92); }
-html[data-size='2'] { font-size: calc(var(--base) * 1.15); }
-html[data-size='3'] { font-size: calc(var(--base) * 1.35); }
-html[data-size='4'] { font-size: calc(var(--base) * 1.6); }
+/* 글자 크기 다섯 단계: 메뉴와 단추는 그대로 두고, 읽는 글만 커집니다 (--z 본문 · --zs 제목과 옆 칸). 어디에 쓰는지는 맨 아래 「읽는 글」 */
+html { font-size: var(--base); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg); --z: 1.12; --zs: 1.07; }
+html[data-size='0'] { --z: 0.95; --zs: 0.97; }
+html[data-size='2'] { --z: 1.32; --zs: 1.2; }
+html[data-size='3'] { --z: 1.58; --zs: 1.34; }
+html[data-size='4'] { --z: 1.9; --zs: 1.5; }
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 1rem; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; }
@@ -310,13 +310,23 @@ input[type='time'], input[type='text'], input[type='url'], input[type='date'], i
   .step-page:not(.rd) .step-foot { width: 100%; max-width: 68rem; margin-inline: auto; border-top: 0; } .gd ~ .step-foot { max-width: 46rem !important; }
 }
 @media (min-width: 1000px) { html:not([data-size='4']) .only-narrow { display: none; } }
-/* 휴대폰에서 글자를 크게 하면 듣기 단추는 그림만 */
-@media (max-width: 739px) { html:is([data-size='3'], [data-size='4']) .step-foot .btn:has(.ic-headphones) { gap: 0; padding: 0 1rem; font-size: 0; } html:is([data-size='3'], [data-size='4']) .step-foot .ic-headphones { width: 28px; height: 28px; } html[data-size='4'] .step-foot .btn { padding-inline: 0.7rem; } }
 /* 글자를 아주 크게 했을 때는 나란히 두지 않습니다 */
 @media (max-width: 1500px) {
   html[data-size='4'] .rd-grid { display: block; } html[data-size='4'] .rd-side { display: none; } html[data-size='4'] .rd-bar { flex-wrap: wrap; }
-  html[data-size='4'] .day, html[data-size='4'] .cal-page, html[data-size='4'] .home, html[data-size='4'] .stamp-page { grid-template-columns: minmax(0, 1fr); align-content: start; }
 }
+
+/* ---------- 읽는 글: 글자 크기 단추가 키우는 곳 ---------- */
+.rd-side { --z: var(--zs); }
+.scripture, .size-sample { font-size: calc(1.22rem * var(--z)); } .sc-credit, .mk-how { font-size: 0.9rem; }
+.cm p, .cm-intro p, .gd-more p, .gd-look p, .gd-words dt, .gd-words dd, .md-t, .qz-why p, .qz-review li, .th textarea, .todo span, .book-intro p, .mk-item > p, .note-input { font-size: calc(1rem * var(--z)); }
+.gd-s { font-size: calc(1.05rem * var(--z)); } .qz-opt { font-size: calc(1.08rem * var(--z)); } .th label { font-size: calc(1.15rem * var(--z)); } .pray-text { font-size: calc(1.32rem * var(--z)); }
+.cm h3, .cm-intro summary, .gd-words h2 { font-size: calc(1.1rem * var(--zs)); } .gd-ch h2, .rd-side .gd-ch h2 { font-size: calc(1.2rem * var(--zs)); } .gd-look strong, .life-help .gd-look strong, .qz-why strong { font-size: calc(1.08rem * var(--zs)); } .gd > h1 { font-size: calc(1.6rem * var(--zs)); } .rd-side .rd-side-t { font-size: calc(1.2rem * var(--zs)); } .qz-q h1 { font-size: calc(1.55rem * var(--zs)); }
+.cm .cm-credit, .cm-credit { font-size: 0.92rem !important; }
+.gm .gm-qtext { font-size: calc(1.28rem * var(--z)) !important; } .gm .gm-opt, .gm .gm-feedback p, .gm .gm-review li { font-size: calc(1rem * var(--z)); } .gm .gm-opt-key { font-size: 0.95rem; }
+@media (min-width: 740px) { .scripture, .size-sample { font-size: calc(1.3rem * var(--z)); } }
+@media (min-width: 1000px) { .qz-q h1 { font-size: calc(1.7rem * var(--zs)); } }
+/* 첫 화면과 메뉴의 영상 단추 */
+.cta-row { display: flex; flex-wrap: wrap; gap: 0.7rem; } .cta-row .btn { flex: 1 1 auto; } .cta-row .btn.primary { flex-grow: 2; }
 
 /* ---------- 떠 있는 재생창 ---------- */
 .float-player { position: fixed; z-index: 60; display: flex; flex-direction: column; overflow: hidden; border-radius: 18px; border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); box-shadow: 0 16px 44px -14px rgba(40, 40, 0, 0.5); font-size: 15px; }

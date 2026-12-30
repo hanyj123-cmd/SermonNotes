@@ -4,13 +4,13 @@
 // 기록: 노트 life-YYYYMMDD — qt.q.0/1(질문) · ap.0~2(오늘 할 일) · lf.pray(기도함) · lf.qz(퀴즈 점수) · lf.done(마침) + 형광펜 · 밑줄 · 메모
 
 const LIFE_STEPS = [['read', '말씀'], ['help', '묵상 도우미'], ['think', '질문과 적용'], ['pray', '기도'], ['quiz', '퀴즈']];
-const L = { plan: null, loading: null, guides: new Map(), days: new Set(), daysFor: '' };
+const L = { plan: null, videos: {}, loading: null, guides: new Map(), days: new Set(), daysFor: '' };
 const lifeId = (date) => `life-${date.replace(/-/g, '')}`;
 
 function loadLife() {
   if (!L.loading) {
-    L.loading = Promise.all([loadYear(), fetch('data/life/schedule.json?t=' + Math.floor(Date.now() / 3600000)).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`자료를 불러오지 못했어요 (${r.status})`))))])
-      .then(([, plan]) => (L.plan = plan))
+    L.loading = Promise.all([loadYear(), fetch('data/life/schedule.json?t=' + Math.floor(Date.now() / 3600000)).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`자료를 불러오지 못했어요 (${r.status})`)))), fetch('data/life/videos.json?t=' + Math.floor(Date.now() / 600000)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))])
+      .then(([, plan, videos]) => ((L.videos = videos), (L.plan = plan)))
       .catch((e) => {
         L.loading = null;
         throw e;
@@ -35,6 +35,24 @@ function lifeSegs(date) {
   return Array.from({ length: c2 - c1 + 1 }, (_, i) => ({ k: `${book.b}.${c1 + i}`, a: i ? 1 : a, b: c1 + i === c2 ? b : 999 }));
 }
 const lifeRef = (date) => (L.plan && L.plan.days[date]) || '';
+/* 영상: 날마다의 생명의 삶 큐티(CGN) · 본문이 든 장 전체(공동체성경읽기) */
+const lifeVideo = (date) => (L.videos[date] && ytId(L.videos[date].id) ? L.videos[date] : null);
+const playLife = (date) => startPlayback(lifeVideo(date).id, `생명의 삶 ${dateLabel(date, false)} · ${lifeRef(date)} · CGN`);
+function playLifeChapters(date) {
+  const list = lifeSegs(date).map((s) => ({ id: Y.videos[s.k], title: `${chapterOf(s.k).ref} · 음원: 공동체성경읽기` })).filter((x) => ytId(x.id));
+  if (list.length) startPlayback(list[0].id, list[0].title, { queue: list.slice(1), playlist: list });
+}
+const lifeChapterRefs = (date) => lifeSegs(date).map((s) => chapterOf(s.k).ref).join(', ');
+function lifeMedia(date) {
+  const v = lifeVideo(date);
+  const row = (ic, title, sub, onclick) => h('button', { type: 'button', class: 'media-row', onclick }, h('span', { class: 'media-ic' }, icon(ic)), h('span', { class: 'media-text' }, h('strong', { text: title }), h('span', { text: sub })));
+  return h(
+    'div',
+    { class: 'media-rows' },
+    v ? row('play', '생명의 삶 영상', [v.t, v.s, 'CGN'].filter(Boolean).join(', '), () => playLife(date)) : date >= localToday() ? h('div', { class: 'media-row is-wait' }, h('span', { class: 'media-ic' }, icon('clock')), h('span', { class: 'media-text' }, h('strong', { text: '생명의 삶 영상' }), h('span', { text: 'CGN에 올라오면 여기에 나타나요' }))) : null,
+    lifeSegs(date).length ? row('book', '성경 장 전체 영상', `${lifeChapterRefs(date)}, 공동체성경읽기`, () => playLifeChapters(date)) : null,
+  );
+}
 const lifeToday = () => {
   const t = localToday();
   return t > L.plan.last ? L.plan.last : t < L.plan.first ? L.plan.first : t;
@@ -148,7 +166,8 @@ function renderLifeDay(date, guide) {
           'section',
           { class: 'day-side' },
           h('ol', { class: 'steps' }, steps.map((s, i) => h('li', {}, h(s.off ? 'div' : 'a', { class: `step${s.on ? ' on' : ''}${next === s ? ' next' : ''}${s.off ? ' off' : ''}`, href: s.off ? false : `#/l/${date}/${s.key}` }, h('span', { class: 'step-n' }, s.on ? icon('tick') : String(i + 1)), h('span', { class: 'step-text' }, h('strong', { text: s.title }), h('span', { text: s.sub })), s.off ? null : icon('next'))))),
-          h('a', { class: 'btn primary big wide', href: `#/l/${date}/${next ? next.key : 'read'}`, text: cta }),
+          h('div', { class: 'cta-row' }, h('a', { class: 'btn primary big', href: `#/l/${date}/${next ? next.key : 'read'}`, text: cta }), lifeVideo(date) ? h('button', { type: 'button', class: 'btn big', onclick: () => playLife(date) }, icon('play'), '오늘 영상 보기') : null),
+          lifeMedia(date),
           auth.user ? null : h('p', { class: 'meta hint' }, '형광펜과 밑줄은 이 기기에 바로 남아요. 노트와 체크, 다른 기기에서 이어 보기는 ', h('button', { type: 'button', class: 'link', onclick: openAccountSheet }, '로그인'), '하면 돼요.'),
         ),
       ),
@@ -183,7 +202,6 @@ function renderLifeRead(date, guide) {
       if (my === token) view.el.replaceChildren(h('div', { class: 'empty' }, h('p', {}, h('strong', { text: '본문을 불러오지 못했어요.' })), h('p', { class: 'meta', text: '인터넷 연결을 확인하고 다시 눌러 주세요.' }), h('button', { class: 'btn', type: 'button', onclick: draw }, '다시 불러오기')));
     }
   };
-  const listen = segs[0] && Y.videos[segs[0].k];
   app.replaceChildren(
     h(
       'div',
@@ -196,9 +214,9 @@ function renderLifeRead(date, guide) {
           'div',
           { class: 'rd-main' },
           h('div', { class: 'rd-bar' }, h('strong', { class: 'rd-ref', text: lifeRef(date) }), sizer()),
-          h('div', { class: 'rd-sub' }, vers, side.opener, view.listButton),
+          h('div', { class: 'rd-sub' }, vers, lifeVideo(date) ? h('button', { type: 'button', class: 'mini-btn', onclick: () => playLifeChapters(date) }, icon('play'), '장 전체') : null, side.opener, view.listButton),
           view.el,
-          h('footer', { class: 'step-foot' }, listen ? h('button', { type: 'button', class: 'btn big', onclick: () => startPlayback(listen, `${chapterOf(segs[0].k).ref} · 음원: 공동체성경읽기`) }, icon('headphones'), '장 전체 듣기') : null, guide ? bigNext('묵상 도우미', () => lifeGo(date, 'help')) : bigNext('묵상 메뉴로', () => leaveFlow(`#/l/${date}`))),
+          h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (lifeVideo(date) ? playLife(date) : playLifeChapters(date)) }, icon('play'), lifeVideo(date) ? '영상 보기' : '장 전체 영상'), guide ? bigNext('묵상 도우미', () => lifeGo(date, 'help')) : bigNext('묵상 메뉴로', () => leaveFlow(`#/l/${date}`))),
         ),
         side.el,
       ),

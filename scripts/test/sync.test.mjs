@@ -203,3 +203,19 @@ test('하루 무료 횟수를 다 쓰면 곧바로 멈춘다', async () => {
   await assert.rejects(createGemini('k', 'gemini-3.8-flash', { fetchImpl, wait: async () => {} }).ask('s', 'u'), (e) => e.fatal && /무료 횟수/.test(e.message));
   assert.equal(n, 2);
 });
+
+/* ---------- 영상 연결 ---------- */
+import { chapterOfTitle, parseLifeTitle, lifeVideos } from '../lib/videos.mjs';
+test('영상 제목에서 장과 날짜를 읽는다', async () => {
+  assert.equal(chapterOfTitle('역대하 34장', names), '14.34');
+  assert.equal(chapterOfTitle('시편 1편', names), '19.1');
+  assert.equal(chapterOfTitle('요한1서 2장', names), '62.2');
+  for (const t of ['역대하 34장 (개역개정)', '[드라마바이블] 역대하 34장', '역대하 33-34장']) assert.equal(chapterOfTitle(t, names), null);
+  const t = '[생명의 삶 큐티] 정의가 사라진 시대의 참상 | 미가 7:1~6 |신동식 목사 | 261229';
+  assert.deepEqual(parseLifeTitle(t, names), { d: '2026-12-29', t: '정의가 사라진 시대의 참상', r: '미가 7:1~6', s: '신동식 목사' });
+  assert.equal(parseLifeTitle('소망이 없다고 느껴질 때', names), null);
+  const items = [['aaaaaaaaaaa', t], ['bbbbbbbbbbb', '[생명의 삶 큐티] 다른 본문 | 요나 1:1~6 | 김 목사 | 261230'], ['ccccccccccc', '짧은 영상']];
+  const fetchImpl = async (u) => ({ ok: true, json: async () => (/playlistItems/.test(u) ? { items: items.map(([id, title]) => ({ snippet: { title }, contentDetails: { videoId: id, videoPublishedAt: '2026-12-28T15:00:00Z' }, status: { privacyStatus: 'public' } })) } : { items: items.map(([id]) => ({ id, snippet: { liveBroadcastContent: 'none' }, status: { privacyStatus: 'public', uploadStatus: 'processed' }, contentDetails: { duration: 'PT9M' } })) }) });
+  const got = await lifeVideos({ '2026-12-28': { id: 'ddddddddddd', t: '', s: '' } }, { '2026-12-28': '미가 6:9-16', '2026-12-29': '미가 7:1-6', '2026-12-30': '미가 7:7-13' }, names, 'k', { fetchImpl });
+  assert.deepEqual(got, { '2026-12-28': { id: 'ddddddddddd', t: '', s: '' }, '2026-12-29': { id: 'aaaaaaaaaaa', t: '정의가 사라진 시대의 참상', s: '신동식 목사' } });
+});
