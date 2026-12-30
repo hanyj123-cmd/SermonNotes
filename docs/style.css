@@ -421,3 +421,20 @@ select.fp-speed { width: auto; min-width: 72px; min-height: 38px; padding: 0 8px
 .rd-side > .rd-side-in > .gd-open { display: inline-flex; margin-top: 1rem; padding: 0.6rem 1.3rem; border-radius: 1rem; background: var(--bg); color: var(--btn); } .rd-side .gd-all { gap: 1.4rem; margin-top: 1.4rem; }
 @media (min-width: 740px) and (max-width: 999px) { .rd-side > .rd-side-in > .gd-open { display: none; } }
 .float-player.is-parked { left: -9999px !important; top: 0 !important; visibility: hidden; pointer-events: none; } .fp-hint { flex: none; margin: 0; padding: 0.55rem 0.8rem; background: var(--hi); color: var(--hi-t); font-size: 0.92rem; font-weight: 600; line-height: 1.5; word-break: keep-all; } .fp-hint[hidden] { display: none; }
+
+/* 퀴즈: 맞고 틀릴 때의 움직임, 풀던 문제 줄 */
+.qz-top { display: flex; align-items: center; justify-content: space-between; min-height: 2.6rem; } .qz-sound { color: var(--muted); }
+.qz-bar .on.no { background: var(--blossom-2); } .qz-bar .hit { background: var(--gold); animation: qzBar 0.45s both; } .qz-bar .miss { background: var(--blossom-2); animation: qzBar 0.45s both; }
+.qz-opt { position: relative; } .qz-opt b { position: relative; }
+.qz-opts.live .right { animation: qzPop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both; } .qz-opts.live:has(.mine) .right { animation: qzGlow 0.7s 0.4s both; } .qz-opts.live .mine { animation: qzShake 0.45s both; } .qz-opts.live .qz-opt:not(.right):not(.mine) { opacity: 0.55; transition: opacity 0.3s; }
+.qz-why.live { animation: qzRise 0.35s 0.15s both; } .qz-end h1 { animation: qzPop 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) both; } .qz { position: relative; }
+.qz-petals { position: absolute; left: 50%; top: 50%; pointer-events: none; z-index: 3; } .qz-petals i { position: absolute; width: 15px; height: 11px; margin: -5px 0 0 -7px; border-radius: 80% 10% 80% 20%; background: #ffb6c1; animation: qzPetal 0.95s cubic-bezier(0.15, 0.7, 0.4, 1) both; } .qz-petals .p1 { background: #f4c93a; } .qz-petals .p2 { background: #8fb04a; } .qz-petals .p3 { background: #ff94a8; width: 10px; height: 10px; border-radius: 50%; }
+.qz-strip { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; padding: 0.65rem 1rem; border: 0; border-radius: 1rem; background: var(--hi); color: var(--ink); font: inherit; text-align: left; cursor: pointer; } .qz-strip > span { display: grid; gap: 0.1rem; min-width: 0; line-height: 1.5; } .qz-strip strong { color: var(--hi-t); font-size: 0.92rem; } .qz-strip > b { flex: none; color: var(--hi-t); font-size: 0.92rem; } .step-foot:has(.qz-strip) { flex-wrap: wrap; } .qz-strip:focus-visible { outline: 3px solid var(--btn); outline-offset: 2px; }
+@media (max-width: 480px) { .qz-strip > b { display: none; } }
+@keyframes qzPop { 0% { transform: scale(0.94); } 55% { transform: scale(1.045); } 100% { transform: none; } }
+@keyframes qzShake { 0%, 100% { transform: none; } 18% { transform: translateX(-9px); } 38% { transform: translateX(8px); } 58% { transform: translateX(-5px); } 78% { transform: translateX(3px); } }
+@keyframes qzGlow { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 45% { box-shadow: 0 0 0 6px var(--ok); transform: scale(1.02); } }
+@keyframes qzRise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes qzBar { 0% { transform: none; } 45% { transform: scaleY(2.4); } 100% { transform: none; } }
+@keyframes qzPetal { 0% { opacity: 1; transform: translate(0, 0) scale(0.3); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 26px)) rotate(var(--r)) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .qz *, .qz-end h1 { animation: none !important; } }

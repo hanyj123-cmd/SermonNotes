@@ -217,7 +217,7 @@ function renderLifeRead(date, guide) {
           h('div', { class: 'rd-bar' }, h('strong', { class: 'rd-ref', text: lifeRef(date) }), sizer()),
           h('div', { class: 'rd-sub' }, vers, lifeVideo(date) ? h('button', { type: 'button', class: 'mini-btn wide-only', onclick: () => playLifeChapters(date) }, icon('play'), '장 전체') : null, side.shower, side.opener, view.listButton),
           view.el,
-          h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (lifeVideo(date) ? playLife(date) : playLifeChapters(date)) }, icon('play'), lifeVideo(date) ? '영상 보기' : '장 전체 영상'), guide ? bigNext('묵상 도우미', () => lifeGo(date, 'help')) : bigNext('묵상 메뉴로', () => leaveFlow(`#/l/${date}`))),
+          h('footer', { class: 'step-foot' }, guide ? quizStrip(lifeId(date), guide.q, () => lifeGo(date, 'quiz')) : null, h('button', { type: 'button', class: 'btn big', onclick: () => (lifeVideo(date) ? playLife(date) : playLifeChapters(date)) }, icon('play'), lifeVideo(date) ? '영상 보기' : '장 전체 영상'), guide ? bigNext('묵상 도우미', () => lifeGo(date, 'help')) : bigNext('묵상 메뉴로', () => leaveFlow(`#/l/${date}`))),
         ),
         side.el,
       ),
@@ -231,7 +231,7 @@ function renderLifeRead(date, guide) {
 function renderLifeHelp(date, guide) {
   lifeSeen(date, 'help');
   app.replaceChildren(
-    h('div', { class: 'step-page' }, lifeHead(date, 'help'), h('div', { class: 'gd' }, h('p', { class: 'meta', text: lifeRef(date) }), h('h1', { text: guide.t }), h('div', { class: 'gd-list life-help' }, h('section', { class: 'gd-look' }, h('strong', { text: '줄거리' }), h('p', { text: guide.p })), h('section', { class: 'gd-ch' }, h('h2', { text: '묵상 길잡이' }), guide.g.map((p) => h('p', { class: 'gd-s', text: p })))), wordList(guide.w)), h('footer', { class: 'step-foot' }, bigNext('질문과 적용', () => lifeGo(date, 'think')))),
+    h('div', { class: 'step-page' }, lifeHead(date, 'help'), h('div', { class: 'gd' }, h('p', { class: 'meta', text: lifeRef(date) }), h('h1', { text: guide.t }), h('div', { class: 'gd-list life-help' }, h('section', { class: 'gd-look' }, h('strong', { text: '줄거리' }), h('p', { text: guide.p })), h('section', { class: 'gd-ch' }, h('h2', { text: '묵상 길잡이' }), guide.g.map((p) => h('p', { class: 'gd-s', text: p })))), wordList(guide.w)), h('footer', { class: 'step-foot' }, quizStrip(lifeId(date), guide.q, () => lifeGo(date, 'quiz')), bigNext('질문과 적용', () => lifeGo(date, 'think')))),
   );
 }
 
@@ -303,7 +303,7 @@ function renderLifePray(date, guide) {
 function renderLifeQuiz(date, guide) {
   const id = lifeId(date);
   const out = () => leaveFlow(`#/l/${date}`);
-  quizFlow(guide.q, {
+  quizFlow(id, guide.q, {
     head: lifeHead(date, 'quiz'),
     allRight: '오늘 말씀이 마음에 잘 담겼네요.',
     nextLabel: '묵상 마치기',

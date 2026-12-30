@@ -186,7 +186,7 @@ function chaptersRead() {
   const out = new Map();
   const add = (b, c) => (out.get(b) || out.set(b, new Set()).get(b)).add(c);
   ((gameState && gameState.bible) || []).forEach((k) => add(...String(k).split(':').map(Number)));
-  if (Y.schedule) for (const [d, line] of Object.entries(Y.schedule.days)) if (d <= localToday()) {
+  if (Y.schedule) for (const [d, line] of Object.entries(Y.schedule.days)) if (d <= lastReadable()) {
     const got = doneOf(d);
     if (got.length) line.split(',').forEach((k) => got.includes(k) && add(...k.split('.').map(Number)));
   }

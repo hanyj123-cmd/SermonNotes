@@ -73,14 +73,20 @@ const withQuiz = (S, date) => {
   return g;
 };
 
-test('읽음 도장, 늦게 채움, 앞날은 거절', () => {
+test('읽음 도장, 늦게 채움, 내일까지 미리, 그 뒤는 거절', () => {
   const S = server();
   const session = S.login('u1');
   let r = S.post('game_read', { session, date: '2027-01-04', chapters: ['15:4', '45:8'] });
   assert.ok(r.ok && !r.result.already);
   r = S.post('game_read', { session, date: '2027-01-02', chapters: ['15:2', '45:6'] });
   assert.equal(r.state.readDays['2027-01-02'], '2027-01-04');
-  assert.equal(S.post('game_read', { session, date: '2027-01-05', chapters: [] }).ok, false);
+  assert.equal(S.post('game_read', { session, date: '2027-01-06', chapters: [] }).ok, false);
+  r = S.post('game_read', { session, date: '2027-01-05', chapters: ['15:5'] }); // 내일 것은 미리
+  assert.equal(r.state.readDays['2027-01-05'], '2027-01-04');
+  assert.equal(r.state.streak, 2);
+  assert.equal(r.state.stampedToday, true);
+  assert.ok(r.state.stamps.includes('2027-01-05'));
+  assert.ok(r.state.weekXp > 0);
   assert.equal(S.post('game_read', { session: 'x.y', date: '2027-01-04' }).code, 'auth');
 });
 

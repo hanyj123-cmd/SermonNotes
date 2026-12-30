@@ -144,9 +144,12 @@ function bookProgress() {
   return [...all.values()].sort((x, y) => x.b - y.b).map((x) => ({ b: x.b, name: Y.books.get(x.b).name, short: Y.books.get(x.b).short, n: x.need.size, k: x.got.size, full: x.got.size >= x.need.size }));
 }
 
+/** 읽음 표시와 도장을 받을 수 있는 마지막 날: 내일까지 미리 */
+const lastReadable = () => addDays(localToday(), 1);
+const isAhead = (date) => date > localToday();
 /** 장 하나를 읽음으로. 그날 본문을 모두 읽었으면 도장. → { stamped, books, events, error } */
 async function markRead(date, key) {
-  if (date > localToday()) throw new Error(`${dateLabel(date)}부터 읽음 표시를 할 수 있어요.`);
+  if (date > lastReadable()) throw new Error('읽음 표시는 내일 말씀까지 미리 할 수 있어요.');
   if (stampOf(date)) return { stamped: false, already: true };
   const before = auth.user ? bookProgress().filter((b) => b.full).map((b) => b.b) : [];
   patchRec((r) => {
@@ -170,7 +173,7 @@ async function markRead(date, key) {
 /** 도장을 서버에 남깁니다 (안 되면 기기에 두었다가 다음에 다시) */
 async function sendStamp(date) {
   const r = await gameCall('game_read', { date, chapters: (yearKeys(date) || []).map((k) => k.replace('.', ':')) });
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return isAhead(date) ? { early: true } : { error: r.error }; // 미리 받은 도장은 서버가 아직 안 받아도 기기에 두었다가 그날 보냅니다
   patchRec((x) => delete x.wait[date]);
   return { gain: r.result && !r.result.already ? r.result : null, events: r.events || [] };
 }
@@ -270,7 +273,7 @@ function playChapters(date, from) {
     playlist: list,
     onEnd: async (vid) => {
       const hit = list.find((x) => x.id === vid);
-      if (!hit || date > localToday() || doneOf(date).includes(hit.k)) return;
+      if (!hit || date > lastReadable() || doneOf(date).includes(hit.k)) return;
       const before = cardsNow();
       const r = await markRead(date, hit.k);
       const here = /^#\/y(\/|$)/.test(location.hash) && !/\/(quiz|think)/.test(location.hash);
@@ -374,7 +377,7 @@ function stampScene(date, r, label) {
     const wrap = h('div', { class: 'stamp-scene', role: 'dialog', 'aria-modal': 'true', 'aria-label': '도장을 받았어요' },
       h('div', { class: 'ss-card' },
         h('div', { class: 'ss-page' }, svgNode('<svg xmlns="http://www.w3.org/2000/svg" class="ss-burst" viewBox="0 0 400 400" aria-hidden="true"><g stroke-width="7" stroke-linecap="round">' + Array.from({ length: 16 }, (_, i) => { const a = (i * Math.PI) / 8 + 0.2; const [x, y] = [Math.cos(a), Math.sin(a)]; const [p, q] = i % 2 ? [150, 178] : [152, 194]; return `<path d="M${(200 + x * p).toFixed(1)} ${(200 + y * p).toFixed(1)}L${(200 + x * q).toFixed(1)} ${(200 + y * q).toFixed(1)}"/>`; }).join('') + '</g></svg>'), stampArt(date), h('strong', { class: 'ss-bang', 'aria-hidden': 'true', text: '쾅!' }), svgNode('<svg xmlns="http://www.w3.org/2000/svg" class="ss-tool" viewBox="0 0 240 300" aria-hidden="true"><path class="t1" d="M120 8c30 0 50 21 50 47 0 27-24 38-24 67v44H94v-44c0-29-24-40-24-67C70 29 90 8 120 8z"/><path class="t2" d="M98 40c4-10 12-16 22-17"/><path class="t3" d="M42 166h156a18 18 0 0 1 18 18v44H24v-44a18 18 0 0 1 18-18z"/><path class="t4" d="M24 228h192v24a10 10 0 0 1-10 10H34a10 10 0 0 1-10-10z"/></svg>')),
-        h('div', { class: 'ss-text' }, h('h2', { text: r.stamped ? (date === localToday() ? '오늘 도장을 받았어요' : `${dateLabel(date, false)} 도장을 받았어요`) : '오늘 말씀을 다 읽었어요' }), h('p', { text: msg }), h('div', { class: 'row-center' }, go, r.stamped ? null : h('button', { type: 'button', class: 'btn big', onclick: () => (end(), openAccountSheet()) }, '로그인하기')))));
+        h('div', { class: 'ss-text' }, h('h2', { text: r.stamped ? (date === localToday() ? '오늘 도장을 받았어요' : isAhead(date) ? '내일 도장을 미리 받았어요' : `${dateLabel(date, false)} 도장을 받았어요`) : isAhead(date) ? '내일 말씀까지 다 읽었어요' : '오늘 말씀을 다 읽었어요' }), h('p', { text: msg }), h('div', { class: 'row-center' }, go, r.stamped ? null : h('button', { type: 'button', class: 'btn big', onclick: () => (end(), openAccountSheet()) }, '로그인하기')))));
     document.body.append(wrap);
     window.addEventListener('hashchange', end);
     wrap.addEventListener('keydown', (e) => e.key === 'Escape' && end());
@@ -474,7 +477,7 @@ function renderDay(date, guide) {
       'div',
       { class: 'hero-in' },
       h('div', { class: 'hero-tools' }, h('a', { class: 'pill', href: '#/y/cal' }, icon('cal'), '도장 달력'), h('a', { class: 'pill', href: '#/y/alarm' }, icon('bell'), '알림')),
-      h('p', { class: 'hero-date', text: `${dateLabel(date)}${date === localToday() ? '' : date > localToday() ? ', 미리 보기' : ', 지난 말씀'}` }),
+      h('p', { class: 'hero-date', text: `${dateLabel(date)}${date === localToday() ? '' : date === lastReadable() ? ', 내일 말씀' : isAhead(date) ? ', 미리 보기' : ', 지난 말씀'}` }),
       h('h1', { class: 'hero-ref' }, yearRefs(date).map((r) => h('span', { text: r }))),
       guide ? h('p', { class: 'hero-title', text: guide.t }) : null,
       h('div', { class: 'hero-plays' }, h('button', { type: 'button', class: 'btn big hero-play', onclick: () => playChapters(date, firstUnread(date)) }, icon('play'), '말씀 영상 보기'), ytLink(yearKeys(date).map((k) => Y.videos[k]), 'hero-yt')),
@@ -500,6 +503,7 @@ function renderDay(date, guide) {
         missed.length ? h('a', { class: 'notice soft', href: '#/y/cal' }, h('strong', { text: '밀려도 괜찮아요' }), h('span', { text: `오늘 것부터 읽고, 지난 ${missed.length}일은 천천히 채워요` })) : null,
         list,
         h('a', { class: 'btn primary big wide', href: `#/y/${date}/${cta[1]}`, text: cta[0] }),
+        allRead(date) && date === localToday() && yearKeys(lastReadable()) && !allRead(lastReadable()) ? h('a', { class: 'btn wide', href: `#/y/${lastReadable()}` }, `내일 말씀 미리 읽기, ${yearRef(lastReadable())}`) : null,
         auth.user ? null : h('p', { class: 'meta hint' }, '읽고 듣고 퀴즈를 푸는 건 바로 할 수 있어요. 도장과 노트는 ', h('button', { type: 'button', class: 'link', onclick: openAccountSheet }, '로그인'), '하면 남아요.'),
         newBooks.map(bookIntro),
         mediaRows(date),
@@ -599,7 +603,7 @@ function renderGuide(date, guide, deep) {
       { class: 'step-page' },
       stepHead(date, 'guide'),
       h('div', { class: 'gd gd-wide' }, h('h1', { text: guide.t }), h('div', { class: 'gd-halves' }, story), wordList(words.all), all),
-      h('footer', { class: 'step-foot' }, h('button', { type: 'button', class: 'btn big', onclick: () => (playChapters(date, firstUnread(date)), stepTo(date, 'read')) }, icon('play'), '영상 보기'), h('button', { type: 'button', class: 'btn primary big grow', onclick: () => stepTo(date, 'read') }, '말씀 읽기')),
+      h('footer', { class: 'step-foot' }, quizStrip(dailyIdOf(date), guide.q, () => stepTo(date, 'quiz')), h('button', { type: 'button', class: 'btn big', onclick: () => (playChapters(date, firstUnread(date)), stepTo(date, 'read')) }, icon('play'), '영상 보기'), h('button', { type: 'button', class: 'btn primary big grow', onclick: () => stepTo(date, 'read') }, '말씀 읽기')),
     ),
   );
 }
@@ -619,7 +623,7 @@ function renderRead(date, guide, key, deep) {
   const keys = yearKeys(date);
   let cur = keys.includes(key) ? key : keys.find((k) => !doneOf(date).includes(k)) || keys[0];
   let ver = savedVersion();
-  const future = date > localToday();
+  const future = date > lastReadable();
   const tabs = h('div', { class: 'ch-tabs', role: 'group', 'aria-label': '오늘 읽을 장' });
   const vers = h('div', { class: 'vers', role: 'group', 'aria-label': '번역' });
   const view = scriptureView(dailyIdOf(date), { onVerse: (k, n) => side.openVerse(k, n) });
@@ -659,7 +663,7 @@ function renderRead(date, guide, key, deep) {
     const go = h('button', { type: 'button', class: 'btn primary big grow' });
     if (future) {
       go.disabled = true;
-      go.textContent = `${dateLabel(date, false)}부터 읽음 표시를 할 수 있어요`;
+      go.textContent = `${dateLabel(addDays(date, -1), false)}부터 읽음 표시를 할 수 있어요`;
     } else if (done.length === keys.length) {
       go.textContent = guide ? '퀴즈 풀기' : '일독 메뉴로';
       go.addEventListener('click', () => (guide ? stepTo(date, 'quiz') : backToMenu(date)));
@@ -683,7 +687,8 @@ function renderRead(date, guide, key, deep) {
         if (location.hash.startsWith(`#/y/${date}/read`)) guide ? stepTo(date, 'quiz') : backToMenu(date);
       });
     }
-    foot.replaceChildren(h('button', { type: 'button', class: 'btn big', onclick: () => playChapters(date, cur) }, icon('play'), '영상 보기'), go);
+    const strip = guide ? quizStrip(dailyIdOf(date), guide.q, () => stepTo(date, 'quiz')) : null;
+    foot.replaceChildren(...[strip, h('button', { type: 'button', class: 'btn big', onclick: () => playChapters(date, cur) }, icon('play'), '영상 보기'), go].filter(Boolean));
   };
   const show = (k) => {
     cur = k;
@@ -703,7 +708,7 @@ let yearJustStamped = null; // 방금 도장을 받았으면 퀴즈 화면에서
 function renderYearQuiz(date, guide) {
   if (!guide) return backToMenu(date);
   const before = quizOf(date);
-  quizFlow(guide.q, {
+  quizFlow(dailyIdOf(date), guide.q, {
     head: stepHead(date, 'quiz'),
     note: yearJustStamped && yearJustStamped.date === date ? '도장을 받았어요. 퀴즈도 가볍게 풀어 볼까요?' : '',
     allRight: '본문을 꼼꼼히 읽으셨네요. 이제 말씀을 내 생활에 옮겨 볼까요?',
@@ -764,7 +769,7 @@ function renderStamp(date, guide) {
     h(
       'div',
       { class: 'stamp-page' },
-      h('section', { class: 'hero stamp-hero' }, grainArt(), h('div', { class: 'hero-in' }, h('a', { class: 'icon-btn stamp-x', href: `#/y/${date}`, 'aria-label': '일독 메뉴로', onclick: (e) => (e.preventDefault(), backToMenu(date)) }, icon('close')), stampArt(date), h('h1', { text: count === 1 ? '첫 도장을 받았어요' : date === localToday() ? '오늘 도장을 받았어요' : `${dateLabel(date, false)} 도장이에요` }), h('p', { text: q ? `퀴즈 ${q[1]}문제 가운데 ${q[0]}문제 맞음` : guide ? guide.t : '' }))),
+      h('section', { class: 'hero stamp-hero' }, grainArt(), h('div', { class: 'hero-in' }, h('a', { class: 'icon-btn stamp-x', href: `#/y/${date}`, 'aria-label': '일독 메뉴로', onclick: (e) => (e.preventDefault(), backToMenu(date)) }, icon('close')), stampArt(date), h('h1', { text: count === 1 ? '첫 도장을 받았어요' : date === localToday() ? '오늘 도장을 받았어요' : isAhead(date) ? '내일 도장을 미리 받았어요' : `${dateLabel(date, false)} 도장이에요` }), h('p', { text: q ? `퀴즈 ${q[1]}문제 가운데 ${q[0]}문제 맞음` : guide ? guide.t : '' }))),
       h(
         'section',
         { class: 'stamp-side' },
@@ -774,7 +779,7 @@ function renderStamp(date, guide) {
         mediaRows(date),
         h('button', { type: 'button', class: 'btn wide', onclick: share }, '오늘 말씀 나누기'),
         h('a', { class: 'btn primary big wide', href: '#/y/cal' }, '도장 달력 보기'),
-        yearKeys(next) && date < localToday() ? h('a', { class: 'meta next-day', href: `#/y/${next}` }, `다음 날 ${yearRef(next)}`) : null,
+        yearKeys(next) && next <= lastReadable() && !stampOf(next) ? h('a', { class: isAhead(next) ? 'btn wide' : 'meta next-day', href: `#/y/${next}` }, isAhead(next) ? `내일 말씀 미리 읽기, ${yearRef(next)}` : `다음 날 ${yearRef(next)}`) : null,
       ),
     ),
   );

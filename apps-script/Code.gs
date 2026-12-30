@@ -13,7 +13,7 @@
 //   GITHUB_REPO       예: hanyj123-cmd/SermonNotes
 //   GITHUB_REF        (선택) 실행할 브랜치. 비워 두면 main
 
-const SERVER_VERSION = '2027.4';
+const SERVER_VERSION = '2027.5';
 
 // 주석을 여는 열쇠. 저장소에는 늘 비워 둡니다 (누구나 볼 수 있는 곳이라서). 한 번이라도 채워서 배포하면
 // 스크립트 속성 COMM_KEY 로 옮겨 두고, 그 뒤에는 비어 있는 새 코드를 붙여 넣어도 그대로 이어집니다.
@@ -808,8 +808,9 @@ function gameOwn(st, id) {
 }
 
 /* 그날 첫 도장: 연속 일수 · 안식 쿠폰 · 다시 돌아옴 · 7일마다 보너스 */
-function gameStamp(st, today, events) {
-  if (st.last === today) return false;
+// 내일 말씀을 미리 읽었으면 today 에 내일 날짜를 넣어 부르고, 실제 오늘은 now 로 줍니다 (주간 점수는 오늘 것으로)
+function gameStamp(st, today, events, now) {
+  if (st.last && gameDayNum(st.last) >= gameDayNum(today)) return false;
   const gap = st.last ? gameDayNum(today) - gameDayNum(st.last) : 0;
   if (!st.last) st.streak = 1;
   else if (gap === 1) st.streak += 1;
@@ -832,7 +833,7 @@ function gameStamp(st, today, events) {
   st.best = Math.max(st.best, st.streak);
   const talents = Math.round(GAME_CONF.rules.talent.stamp * gameMult(st.streak));
   events.push({ type: 'stamp', day: today, streak: st.streak, talents: talents, xp: GAME_CONF.rules.xp.stamp });
-  gameGain(st, GAME_CONF.rules.xp.stamp, talents, today, events);
+  gameGain(st, GAME_CONF.rules.xp.stamp, talents, now || today, events);
   if (st.streak % 7 === 0) {
     st.talents += GAME_CONF.rules.talent.week;
     events.push({ type: 'week', streak: st.streak, talents: GAME_CONF.rules.talent.week });
@@ -1322,7 +1323,7 @@ function gameAddChapters(st, keys) {
 function gameRead(st, body, today, events) {
   const date = String(body.date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(gameDayNum(date))) throw new Error('날짜가 올바르지 않습니다.');
-  if (gameDayNum(date) > gameDayNum(today)) throw new Error('아직 오지 않은 날의 말씀입니다.');
+  if (gameDayNum(date) > gameDayNum(today) + 1) throw new Error('아직 오지 않은 날의 말씀입니다.'); // 내일 것까지 미리
   const added = gameAddChapters(st, body.chapters);
   if (st.readDays[date]) {
     gameBadges(st, events);
@@ -1330,7 +1331,10 @@ function gameRead(st, body, today, events) {
   }
   st.readDays[date] = today;
   st.stats.reads = (st.stats.reads || 0) + 1;
-  const stamped = gameStamp(st, today, events);
+  let stamped = gameStamp(st, today, events);
+  // 오늘 것과 내일 것을 모두 읽었으면 내일 도장도 미리 찍어서, 내일 못 들어와도 연속 기록이 이어집니다
+  const tomorrow = Utilities.formatDate(new Date((gameDayNum(today) + 1) * 86400000), 'UTC', 'yyyy-MM-dd');
+  if (st.readDays[today] && st.readDays[tomorrow] && gameStamp(st, tomorrow, events, today)) stamped = true;
   const r = GAME_CONF.rules;
   const talents = Math.round(r.talent.read * gameMult(st.streak));
   gameGain(st, r.xp.read, talents, today, events);
@@ -1376,7 +1380,7 @@ function gameView(st, today) {
     inv: st.inv,
     streak: streak,
     best: st.best,
-    stampedToday: st.last === today,
+    stampedToday: !!st.last && gameDayNum(st.last) >= gameDayNum(today),
     stamps: st.stamps.slice(-62),
     freeze: st.freeze,
     weekXp: st.week.key === wk ? st.week.xp : 0,

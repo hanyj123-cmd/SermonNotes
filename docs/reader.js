@@ -194,52 +194,125 @@ function sidePanel(firstLabel, firstContent) {
 }
 
 /* ---------- 퀴즈 ---------- */
-/** qs = [{ q, o[4], a, y }]. o: { head, note, onSkip, onFinish(result) → 덧붙일 글, onNext, nextLabel } */
-function quizFlow(qs, o) {
-  let picks = [];
-  let ms = [];
-  let i = 0;
+// 풀던 자리는 이 탭에 적어 둡니다: { sig, i 지금 문제, picks 고른 답, ms, done, off }. 다른 화면에 다녀와도 같은 문제가 그대로 있습니다.
+const quizBox = (key) => `sn-quiz:${key}`;
+const quizSig = (qs) => `${qs.length}|${qs[0].q}|${qs[qs.length - 1].q}`;
+function quizLoad(key, qs) {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(quizBox(key)) || 'null');
+    return s && s.sig === quizSig(qs) && s.i >= 0 && s.i < qs.length && Array.isArray(s.picks) && Array.isArray(s.ms) ? s : null;
+  } catch {
+    return null;
+  }
+}
+function quizSave(key, s) {
+  try {
+    sessionStorage.setItem(quizBox(key), JSON.stringify(s));
+  } catch {
+    /* 저장 불가 환경: 이 화면에서만 */
+  }
+}
+/** 읽는 화면 아래에 풀던 문제를 보여 주는 줄 (누르면 퀴즈로). 풀던 것이 없으면 null */
+function quizStrip(key, qs, go) {
+  const s = qs && qs.length ? quizLoad(key, qs) : null;
+  if (!s || s.done || s.off) return null;
+  return h('button', { type: 'button', class: 'qz-strip', onclick: go }, h('span', {}, h('strong', { text: `풀던 퀴즈 ${s.i + 1}번` }), h('span', { text: qs[s.i].q })), h('b', { text: '퀴즈로 돌아가기' }));
+}
+/** 정답일 때 고른 답에서 꽃잎이 퍼집니다 */
+function petals(host) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = h('span', { class: 'qz-petals', 'aria-hidden': 'true' }, Array.from({ length: 14 }, (_, k) => {
+    const a = (k / 14) * Math.PI * 2 + 0.2;
+    const d = 70 + (k % 3) * 34;
+    return h('i', { class: `p${k % 4}`, style: `--x:${Math.round(Math.cos(a) * d * 1.7)}px;--y:${Math.round(Math.sin(a) * d)}px;--r:${k * 47}deg;animation-delay:${(k % 4) * 25}ms` });
+  }));
+  host.append(box);
+  setTimeout(() => box.remove(), 1100);
+}
+/** key: 풀던 자리를 기억할 이름. qs = [{ q, o[4], a, y }]. o: { head, note, onSkip, onFinish(result) → 덧붙일 글, onNext, nextLabel } */
+function quizFlow(key, qs, o) {
+  const fresh = () => ({ sig: quizSig(qs), i: 0, picks: [], ms: [], done: false });
+  const s = quizLoad(key, qs) || fresh();
+  const save = () => quizSave(key, s);
   const body = h('div', { class: 'qz' });
   const foot = h('footer', { class: 'step-foot' });
+  const hit = (k) => s.picks[k] === qs[k].a;
+  /** k 번까지 이어서 맞힌 수 */
+  const run = (k) => {
+    let n = 0;
+    while (k >= 0 && hit(k)) (n += 1), (k -= 1);
+    return n;
+  };
   const draw = () => {
+    const i = s.i;
     const x = qs[i];
     const t0 = performance.now();
     const why = h('div', { class: 'qz-why', role: 'status' });
-    const nextBtn = h('button', { type: 'button', class: 'btn primary big grow', disabled: true, onclick: () => (++i < qs.length ? draw() : finish()) }, i + 1 < qs.length ? '다음 문제' : '결과 보기');
+    const nextBtn = h('button', { type: 'button', class: 'btn primary big grow', disabled: true, onclick: () => {
+      if (i + 1 >= qs.length) return finish(true);
+      s.i = i + 1;
+      save();
+      draw();
+    } }, i + 1 < qs.length ? '다음 문제' : '결과 보기');
+    const bars = qs.map((_, k) => h('i', { class: k < i ? (hit(k) ? 'on' : 'on no') : k === i ? 'cur' : '' }));
+    /** 고른 답 k 를 보여 줍니다. live = 방금 누름 (움직임과 소리) */
+    const reveal = (k, live) => {
+      const ok = k === x.a;
+      [...opts.children].forEach((b, j) => {
+        b.disabled = true;
+        if (j === x.a) b.append(h('b', { text: '정답' })), b.classList.add('right');
+        else if (j === k) b.append(h('b', { text: '내 답' })), b.classList.add('mine');
+      });
+      const n = ok ? run(i) : 0;
+      why.classList.add('show', ok ? 'ok' : 'no');
+      why.replaceChildren(h('strong', { text: n >= 3 ? `맞아요, ${n}문제 연속 정답` : ok ? '맞아요' : '아쉬워요' }), h('p', { text: x.y }));
+      nextBtn.disabled = false;
+      if (!live) return;
+      opts.classList.add('live');
+      why.classList.add('live');
+      bars[i].classList.add(ok ? 'hit' : 'miss');
+      sfx(ok ? 'right' : 'wrong');
+      if (ok) petals(opts.children[k]);
+      nextBtn.focus({ preventScroll: true });
+      why.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
     const opts = h('div', { class: 'qz-opts' }, x.o.map((t, k) =>
       h('button', { type: 'button', class: 'qz-opt', onclick: () => {
-        ms[i] = Math.round(performance.now() - t0);
-        picks[i] = k;
-        opts.querySelectorAll('button').forEach((b, j) => {
-          b.disabled = true;
-          if (j === x.a) b.append(h('b', { text: '정답' })), b.classList.add('right');
-          else if (j === k) b.append(h('b', { text: '내 답' })), b.classList.add('mine');
-        });
-        why.classList.add('show', k === x.a ? 'ok' : 'no');
-        why.replaceChildren(h('strong', { text: k === x.a ? '맞아요' : '아쉬워요' }), h('p', { text: x.y }));
-        nextBtn.disabled = false;
-        nextBtn.focus({ preventScroll: true });
-        why.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        s.ms[i] = Math.round(performance.now() - t0);
+        s.picks[i] = k;
+        save();
+        reveal(k, true);
       } }, h('span', { text: t })),
     ));
-    body.replaceChildren(h('div', { class: 'qz-q' }, h('p', { class: 'meta', text: `${qs.length}문제 가운데 ${i + 1}번째` }), i === 0 && o.note ? h('p', { class: 'chip-note', text: o.note }) : null, h('div', { class: 'qz-bar', 'aria-hidden': 'true' }, qs.map((_, k) => h('i', { class: k < i ? 'on' : k === i ? 'cur' : '' }))), h('h1', { text: x.q }), why), opts);
-    foot.replaceChildren(h('button', { type: 'button', class: 'btn big', onclick: o.onSkip }, '건너뛰기'), nextBtn);
+    body.replaceChildren(h('div', { class: 'qz-q' }, h('div', { class: 'qz-top' }, h('p', { class: 'meta', text: `${qs.length}문제 가운데 ${i + 1}번째` }), soundButton()), i === 0 && o.note ? h('p', { class: 'chip-note', text: o.note }) : null, h('div', { class: 'qz-bar', 'aria-hidden': 'true' }, bars), h('h1', { text: x.q }), why), opts);
+    foot.replaceChildren(h('button', { type: 'button', class: 'btn big', onclick: () => ((s.off = true), save(), o.onSkip()) }, '건너뛰기'), nextBtn);
+    if (Number.isInteger(s.picks[i])) reveal(s.picks[i], false);
     window.scrollTo(0, 0);
   };
-  const finish = () => {
-    const oks = qs.map((x, k) => picks[k] === x.a);
+  const finish = (first) => {
+    const oks = qs.map((_, k) => hit(k));
     const right = oks.filter(Boolean).length;
+    const all = right === qs.length;
     const gain = h('p', { class: 'meta', role: 'status' });
     const wrong = qs.filter((_, k) => !oks[k]);
+    const top = h('div', { class: `qz-q${first ? ' qz-end' : ''}` }, h('p', { class: 'meta', text: '퀴즈를 마쳤어요' }), h('h1', { text: all ? '모두 맞혔어요' : `${qs.length}문제 가운데 ${right}문제 맞았어요` }), h('div', { class: 'qz-bar', 'aria-hidden': 'true' }, oks.map((ok) => h('i', { class: ok ? 'on' : 'on no' }))), gain);
     body.replaceChildren(
-      h('div', { class: 'qz-q' }, h('p', { class: 'meta', text: '퀴즈를 마쳤어요' }), h('h1', { text: right === qs.length ? '모두 맞혔어요' : `${qs.length}문제 가운데 ${right}문제 맞았어요` }), gain),
+      top,
       wrong.length ? h('ul', { class: 'qz-review' }, wrong.map((x) => h('li', {}, h('strong', { text: x.q }), h('span', { text: `정답: ${x.o[x.a]}` }), h('span', { class: 'meta', text: x.y })))) : h('p', { class: 'qz-allok', text: o.allRight || '본문을 꼼꼼히 읽으셨네요.' }),
     );
-    const again = () => ((picks = []), (ms = []), (i = 0), draw());
+    const again = () => (Object.assign(s, fresh()), save(), draw());
     foot.replaceChildren(h('button', { type: 'button', class: 'btn big', onclick: again }, '다시 풀기'), h('button', { type: 'button', class: 'btn primary big grow', onclick: o.onNext }, o.nextLabel));
     window.scrollTo(0, 0);
-    o.onFinish({ picks, ms, right, total: qs.length, say: (t) => gain.isConnected && (gain.textContent = t) });
+    if (!first) return; // 끝낸 결과를 다시 보는 중: 점수는 이미 남겼습니다
+    s.done = true;
+    save();
+    sfx(all ? 'perfect' : 'done');
+    if (all) confetti(body, 40);
+    o.onFinish({ picks: [...s.picks], ms: [...s.ms], right, total: qs.length, say: (t) => gain.isConnected && (gain.textContent = t) });
   };
   app.replaceChildren(h('div', { class: 'step-page' }, o.head, body, foot));
+  if (s.done) return finish(false);
+  s.off = false;
+  save();
   draw();
 }

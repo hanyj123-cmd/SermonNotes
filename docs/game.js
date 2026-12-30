@@ -1011,6 +1011,7 @@ async function renderQuest(id) {
         timerFill.style.animationPlayState = 'paused';
         timer.classList.add('done');
         correct[i] = ok;
+        sfx(ok ? 'right' : 'wrong');
         combo = ok ? combo + 1 : 0;
         bestCombo = Math.max(bestCombo, combo);
         const pts = questPoints(ok, ms[i], it.kind, combo);
