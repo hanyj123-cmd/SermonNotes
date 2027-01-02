@@ -77,13 +77,8 @@ function loadYtApi() {
   return ytApiPromise;
 }
 
-// 배속 1.0 ~ 2.0 (0.1씩). 고른 배속은 이 기기에 기억하고 다음 영상에도 이어집니다.
+// 배속 1.0 ~ 2.0 (0.1씩). 단추를 눌러 영상을 열 때는 늘 1배입니다. 바꾼 배속은 이어 듣는 동안(다음 영상 · 재생 목록)에만 이어집니다.
 const SPEEDS = Array.from({ length: 11 }, (_, i) => (10 + i) / 10);
-const SPEED_KEY = 'sn-speed';
-const savedSpeed = () => {
-  const v = Number(store.get(SPEED_KEY, 1));
-  return SPEEDS.includes(v) ? v : 1;
-};
 const fmtTime = (t) => {
   t = Math.max(0, Math.floor(t || 0));
   const hh = Math.floor(t / 3600);
@@ -136,8 +131,11 @@ function buildFloat() {
   el._st = st;
   el._els = { titleEl, body, controls, listBox, hint };
   el._aim = aim;
-  el._speed = savedSpeed();
-  speedSel.value = String(el._speed);
+  el._setSpeed = (v) => {
+    el._speed = v;
+    speedSel.value = String(v);
+  };
+  el._setSpeed(1);
 
   const persist = () => saveFloatState({ x: st.x, y: st.y, w: st.w, vol: Number(vol.value) });
 
@@ -207,7 +205,6 @@ function buildFloat() {
   });
   speedSel.addEventListener('change', () => {
     el._speed = Number(speedSel.value) || 1;
-    store.set(SPEED_KEY, el._speed);
     const p = P();
     if (p) p.setPlaybackRate(el._speed);
   });
@@ -343,7 +340,7 @@ function makePlayer(el, id, start, play) {
             // 이어 듣기: 영상이 끝나면(0) 다음 영상을 같은 창에서 바로 재생
             if (e.data === 0 && el._queue && el._queue.length) {
               const next = el._queue.shift();
-              openFloatPlayer(next.id, next.title, { queue: el._queue, playlist: el._list, onEnd: el._onEnd });
+              openFloatPlayer(next.id, next.title, { queue: el._queue, playlist: el._list, onEnd: el._onEnd, keepSpeed: true });
               return;
             }
             el._paintPlay(e.data === 1 || e.data === 3);
@@ -415,7 +412,7 @@ function paintFloatList(el) {
         h(
           'li',
           {},
-          h('button', { class: `fp-list-item${i === idx ? ' is-now' : ''}`, type: 'button', 'aria-current': i === idx ? 'true' : 'false', title: x.title, onclick: () => openFloatPlayer(x.id, x.title, { queue: list.slice(i + 1), playlist: list, onEnd: el._onEnd }) }, h('span', { class: 'fp-list-no', text: i === idx ? '▶' : String(i + 1) }), h('span', { class: 'fp-list-title', text: x.title })),
+          h('button', { class: `fp-list-item${i === idx ? ' is-now' : ''}`, type: 'button', 'aria-current': i === idx ? 'true' : 'false', title: x.title, onclick: () => openFloatPlayer(x.id, x.title, { queue: list.slice(i + 1), playlist: list, onEnd: el._onEnd, keepSpeed: true }) }, h('span', { class: 'fp-list-no', text: i === idx ? '▶' : String(i + 1) }), h('span', { class: 'fp-list-title', text: x.title })),
         ),
       ),
     ),
@@ -424,13 +421,14 @@ function paintFloatList(el) {
 }
 
 /** 떠 있는 창에서 재생합니다. 이미 열려 있으면 영상만 바꿉니다. queue: 끝나면 이어서 틀 [{ id, title }] · playlist: 화면에 보여 줄 전체 재생 목록 */
-function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null, start = 0 } = {}) {
+function openFloatPlayer(id, title, { queue = [], playlist = null, onEnd = null, start = 0, keepSpeed = false } = {}) {
   if (!ytId(id)) return;
   if (!floatEl) {
     floatEl = buildFloat();
     document.body.append(floatEl);
   }
   floatEl._open = true;
+  if (!keepSpeed) floatEl._setSpeed(1);
   floatEl.inert = false;
   floatEl.classList.remove('is-parked');
   floatEl._queue = queue.filter((q) => ytId(q.id));
